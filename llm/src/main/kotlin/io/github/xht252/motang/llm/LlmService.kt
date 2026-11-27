@@ -58,8 +58,13 @@ class LlmService : Service() {
                 }
                 worker.execute {
                     val started = System.currentTimeMillis()
+                    var emitted = 0
                     val text = runCatching {
                         LlmNative.generateStream(prompt, maxTokens, temperature, keepThink) { delta ->
+                            emitted++
+                            if (emitted % 16 == 0) {
+                                Log.i(TAG, "stream tokens=$emitted chars=$delta")
+                            }
                             reply?.send(tokenMessage(delta))
                         }
                     }

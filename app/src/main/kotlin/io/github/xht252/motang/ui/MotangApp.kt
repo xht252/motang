@@ -106,32 +106,56 @@ fun MotangApp(initialQuery: String? = null, initialDestination: String? = null) 
     val activeModelId = remember(modelPath) {
         modelPath.substringAfterLast('/').removeSuffix(".gguf").ifBlank { MODEL_ID }
     }
+    var statsVersion by remember { mutableIntStateOf(0) }
     val (daily, dailyActions) = io.github.xht252.motang.ui.checkin.rememberDailyStudy(
         search = application.repository,
         study = study,
-        onCheckIn = { application.settings.checkInToday() },
-        explainLines = { title, author, poemLines ->
+        onCheckIn = {
+            application.settings.checkInToday()
+            // 打卡页记录后，统计页与「已背会」列表要立刻刷新。
+            statsVersion++
+        },
+        explainLines = { title, author, poemLines, onNotes ->
             if (modelPath.isBlank()) {
-                poemLines.map { "未安装端侧模型，请到「设置 → 模型管理」下载。" }
+                val notes = poemLines.map { "未安装端侧模型，请到「设置 → 模型管理」下载。" }
+                onNotes(notes)
+                notes
             } else {
-                val key = "daily|$title|$author"
+                val key = "daily|$title|$author|${poemLines.firstOrNull().orEmpty()}"
                 val cached = explanations.get(key, PROMPT_VER, activeModelId)
                 if (cached != null) {
-                    parseLineBlocks(cached, poemLines.size)
+                    val notes = parseLineBlocks(cached, poemLines.size)
+                    onNotes(notes)
+                    notes
                 } else {
-                    llmClient.loadModel(modelPath, 6, 2048)
-                    val text = llmClient.generate(buildLinePrompt(title, author, poemLines), 640, 0.3f)
-                    if (text.isNotBlank()) {
-                        explanations.put(key, PROMPT_VER, activeModelId, text)
+                    // 小模型做整首结构化输出容易漏句/复读；改为逐句短请求：
+                    // 每句生成完立刻回调，首句约 5~10 秒可见，且不会整页卡住。
+                    llmClient.loadModel(modelPath, 4, 2048)
+                    val notes = MutableList(poemLines.size) { "" }
+                    poemLines.forEachIndexed { index, line ->
+                        val raw = runCatching {
+                            llmClient.generate(
+                                prompt = buildSingleLinePrompt(title, author, poemLines, index),
+                                maxTokens = 80,
+                                temperature = 0.2f,
+                            )
+                        }.getOrDefault("")
+                        notes[index] = cleanLineNote(raw, line)
+                        onNotes(notes.toList())
                     }
-                    parseLineBlocks(text, poemLines.size)
+                    val combined = notes.mapIndexed { index, note ->
+                        "【S${index + 1}】$note"
+                    }.joinToString("\n")
+                    if (combined.isNotBlank()) {
+                        explanations.put(key, PROMPT_VER, activeModelId, combined)
+                    }
+                    notes
                 }
             }
         },
     )
 
 
-    var statsVersion by remember { mutableIntStateOf(0) }
     val masteredList = androidx.compose.runtime.produceState(
         emptyList<io.github.xht252.motang.data.StudySession>(),
         statsVersion,
@@ -479,29 +503,44 @@ private fun buildMacroPrompt(title: String, author: String, lines: List<String>)
     }
 
 /** 逐句微观分析（每日打卡）。 */
-private fun buildLinePrompt(title: String, author: String, lines: List<String>): String =
-    buildString {
-        append("请对下面这首诗做逐句详细分析，严格按原诗顺序逐句分析。\n")
-        append("诗题：").append(title).append('\n')
-        append("作者：").append(author).append('\n')
-        append("诗歌全文：\n").append(lines.joinToString("\n")).append('\n')
-        append(
-            """
-            对每一句按固定格式输出，一句一段，不要合并、不要跳过：
-            【S序号】原句：……
-    - 关键词：解释 1~3 个难字、虚词或特殊用法
-    - 意象/画面：这一句写了什么景象或事物
-    - 手法：若有修辞则写「手法—原文词—效果」；没有写「无明显手法」
-    - 句意与作用：本句表达什么，在本句层面起什么作用
-    - 情感/结构功能：起景、铺垫、转折、递进、收束等
-    - 与上下句关系：承接什么、引出什么；首句尾句说明特殊位置
-    - 典故/歧义：有则简释；不确定写「待考」；没有写「无」
+/**
+ * 单句解析 prompt。
+ *
+ * 小模型对「解释/格式」类指令容易复读原句；用两个 few-shot 示例把任务
+ * 收敛成「一句现代汉语 + 一个关键词」。
+ */
+private fun buildSingleLinePrompt(
+    title: String,
+    author: String,
+    lines: List<String>,
+    index: Int,
+): String = buildString {
+    append("把唐诗句子翻译成通顺的现代汉语，并指出一个关键词。不要复述原句。\n")
+    append("例1：句：床前明月光\n答：明亮的月光洒在床前。「明月光」指皎洁的月光。\n")
+    append("例2：句：疑是地上霜\n答：好像地上铺了一层白霜。「疑是」表示仿佛、好像。\n")
+    append("诗：").append(title).append("（").append(author).append("）\n")
+    append("句：").append(lines[index]).append('\n')
+    append("答：")
+}
 
-            要求：每句 80~150 字；不写白话对译；不重复整篇主旨；
-            不得编造典故与创作背景；不确定处标注「待考」。
-            """.trimIndent(),
-        )
+/** 清理小模型常见的退化输出：提示词回显、标记前缀、连续重复短语。 */
+private fun cleanLineNote(raw: String, originalLine: String): String {
+    var text = raw.trim()
+        .replace(Regex("^【S?\\d+】"), "")
+        .replace(Regex("^(答|关键词|句意|画面/手法)[:：]"), "")
+        .replace(Regex("^本句（第\\s*\\d+\\s*句）[:：]"), "")
+        .replace(Regex("^句[:：]"), "")
+        .trim()
+    // 模型把原句复读出来时，去掉重复部分。
+    if (text.startsWith(originalLine)) {
+        text = text.removePrefix(originalLine).trimStart(' ', '：', ':', '，', ',')
     }
+    text = text.replace(Regex("(画面/手法[:：]){2,}"), "画面/手法：")
+    // 简单折叠：同一短语连续重复 3 次以上只保留一次。
+    text = text.replace(Regex("(.{2,12}?)\\1{2,}"), "\$1")
+    text = text.take(180).trim()
+    return if (text.length < 4) "（模型未给出解析，可换更大的模型重试）" else text
+}
 
 /**
  * 解析「【S1】… 【S2】…」形式的逐句输出。
@@ -535,7 +574,7 @@ private fun parseLineBlocks(text: String, count: Int): List<String> {
     return out
 }
 /** prompt 版本：改 Prompt 结构时自增，缓存自动失效。 */
-private const val PROMPT_VER = 4
+private const val PROMPT_VER = 7
 
 /** 模型标识：换模型时修改，缓存自动失效。 */
 private const val MODEL_ID = "minicpm5-2b-q4km"

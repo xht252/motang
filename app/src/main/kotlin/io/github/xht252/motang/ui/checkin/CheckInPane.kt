@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,13 +14,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,23 +54,35 @@ fun CheckInPane(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("每日打卡", style = MaterialTheme.typography.displaySmall, color = tokens.ink)
+            Text("每日打卡", style = MaterialTheme.typography.headlineMedium, color = tokens.ink)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            Text("连续 $streak 天", style = MaterialTheme.typography.labelMedium, color = tokens.seal)
+            Text(
+                "连续 $streak 天",
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.seal,
+                modifier = Modifier
+                    .background(tokens.paperDeep, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
         }
 
-        Text(
-            text = "今日 ${state.todayPoems} 首 · ${formatDuration(state.todayMs)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = tokens.pencil,
-        )
+        // 统计摘要卡：把原先的一行小字变成可扫读的 3 个指标，填充首屏。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SummaryTile("今日背诵", "${state.todayPoems} 首", Modifier.weight(1f))
+            SummaryTile("今日时长", formatDuration(state.todayMs), Modifier.weight(1f))
+            SummaryTile("连续打卡", "$streak 天", Modifier.weight(1f))
+        }
 
         HorizontalDivider(color = tokens.hairline)
 
@@ -80,16 +96,62 @@ fun CheckInPane(
 }
 
 @Composable
+private fun SummaryTile(label: String, value: String, modifier: Modifier = Modifier) {
+    val tokens = LocalInkTokens.current
+    Column(
+        modifier = modifier
+            .background(tokens.paperDeep, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tokens.pencil)
+        Text(value, style = MaterialTheme.typography.titleMedium, color = tokens.ink)
+    }
+}
+
+@Composable
 private fun IdleBlock(state: DailyState, actions: DailyActions) {
     val tokens = LocalInkTokens.current
-    Text(
-        "今天还没开始。点下面的按钮，随机抽一首唐诗。",
-        style = MaterialTheme.typography.bodyMedium,
-        color = tokens.ink,
-    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = tokens.maxReadingWidth)
+            .background(tokens.paperDeep, RoundedCornerShape(12.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            "今天还没开始。随机抽一首唐诗，背完再看逐句解析。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.ink,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StepChip("1", "抽诗")
+            StepChip("2", "背诵")
+            StepChip("3", "解析打卡")
+        }
+    }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    Button(onClick = actions::draw, enabled = !state.loading) {
+    Button(
+        onClick = actions::draw,
+        enabled = !state.loading,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Text(if (state.loading) "抽诗中…" else "开始今日背诵")
+    }
+}
+
+@Composable
+private fun StepChip(index: String, label: String) {
+    val tokens = LocalInkTokens.current
+    Row(
+        modifier = Modifier
+            .background(tokens.paper, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(index, style = MaterialTheme.typography.labelSmall, color = tokens.seal)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tokens.pencil)
     }
 }
 
@@ -104,9 +166,15 @@ private fun RecitingBlock(state: DailyState, actions: DailyActions) {
             .fillMaxWidth()
             .widthIn(max = tokens.maxReadingWidth)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(tokens.paperDeep, RoundedCornerShape(12.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Text(
                 text = "《${poem.title}》",
                 style = MaterialTheme.typography.headlineSmall,
@@ -118,14 +186,14 @@ private fun RecitingBlock(state: DailyState, actions: DailyActions) {
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.pencil,
             )
-        }
-
-        poem.paragraphs.forEach { line ->
-            Text(
-                text = line,
-                style = MaterialTheme.typography.bodyLarge,
-                color = tokens.ink,
-            )
+            androidx.compose.material3.HorizontalDivider(color = tokens.hairline)
+            poem.paragraphs.forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.ink,
+                )
+            }
         }
 
         Button(onClick = actions::finishReciting, modifier = Modifier.fillMaxWidth()) {
@@ -140,24 +208,47 @@ private fun AnalyzingBlock(state: DailyState, actions: DailyActions) {
     val tokens = LocalInkTokens.current
     val poem = state.poem ?: return
 
+    val done = state.lines.count { !it.note.isNullOrBlank() }
+    val total = state.lines.size.coerceAtLeast(1)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = tokens.maxReadingWidth)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "《${poem.title}》逐句解析",
+            text = "《${poem.title}》逐句解析 · $done/$total",
             style = MaterialTheme.typography.titleMedium,
             color = tokens.ink,
         )
+        if (done < total) {
+            LinearProgressIndicator(
+                progress = { done.toFloat() / total },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "已完成 $done/$total 句，剩余继续生成。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.pencil,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { actions.finishLearning(false) }) {
+                    Text("先完成打卡")
+                }
+            }
+        }
 
         state.lines.forEach { line ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(line.line, style = MaterialTheme.typography.bodyLarge, color = tokens.ink)
                 Text(
-                    text = line.note ?: "解析生成中…",
+                    text = line.note ?: "等待解析…",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.pencil,
                 )
@@ -181,15 +272,29 @@ private fun AnalyzingBlock(state: DailyState, actions: DailyActions) {
 @Composable
 private fun DoneBlock(state: DailyState, actions: DailyActions, onExportPdf: () -> Unit) {
     val tokens = LocalInkTokens.current
-    Text("今日打卡完成", style = MaterialTheme.typography.headlineSmall, color = tokens.seal)
-    Text(
-        "今日 ${state.todayPoems} 首 · ${formatDuration(state.todayMs)}",
-        style = MaterialTheme.typography.bodyMedium,
-        color = tokens.ink,
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(onClick = actions::continueLearning) { Text("继续学习") }
-        OutlinedButton(onClick = onExportPdf) { Text("导出 PDF") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = tokens.maxReadingWidth)
+            .background(tokens.paperDeep, RoundedCornerShape(12.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("今日打卡完成", style = MaterialTheme.typography.headlineSmall, color = tokens.seal)
+        Text(
+            "今日 ${state.todayPoems} 首 · ${formatDuration(state.todayMs)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.ink,
+        )
+        Text(
+            "统计与「已背会」已同步更新。",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.pencil,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = actions::continueLearning) { Text("继续学习") }
+            OutlinedButton(onClick = onExportPdf) { Text("导出 PDF") }
+        }
     }
 }
 
