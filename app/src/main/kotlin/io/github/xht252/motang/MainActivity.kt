@@ -1,6 +1,7 @@
 package io.github.xht252.motang
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -29,9 +30,13 @@ class MainActivity : ComponentActivity() {
             android.util.Log.i("MotangReminder", "通知权限申请结果：$granted")
         }
 
+    /** 深链目标。singleTop + onNewIntent 让通知点击在应用已打开时也能生效。 */
+    private val destinationRequest = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        destinationRequest.value = intent?.getStringExtra(EXTRA_DESTINATION)
 
         maybeRequestNotificationPermission()
 
@@ -39,9 +44,27 @@ class MainActivity : ComponentActivity() {
             MotangTheme {
                 // 支持 adb 驱动的自动化验收：
                 //   adb shell am start -n io.github.xht252.motang/.MainActivity -e query 明月
-                MotangApp(initialQuery = intent?.getStringExtra("query"))
+                //   adb shell am start -n io.github.xht252.motang/.MainActivity -e destination checkin
+                MotangApp(
+                    initialQuery = intent?.getStringExtra(EXTRA_QUERY),
+                    initialDestination = destinationRequest.value,
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        destinationRequest.value = intent.getStringExtra(EXTRA_DESTINATION)
+    }
+
+    companion object {
+        const val EXTRA_QUERY = "query"
+        const val EXTRA_DESTINATION = "destination"
+        const val DESTINATION_CHECKIN = "checkin"
+        const val DESTINATION_MODEL = "model"
+        const val DESTINATION_ABOUT = "about"
     }
 
     private fun maybeRequestNotificationPermission() {

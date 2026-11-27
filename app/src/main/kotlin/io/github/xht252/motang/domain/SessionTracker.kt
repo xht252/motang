@@ -99,6 +99,36 @@ class SessionTracker {
             if (current.running) current.copy(running = false, segmentStartedAt = null) else current
         }
     }
+
+    /**
+     * 恢复上次未结算的会话：保留 activeMs，但保持暂停，
+     * 由用户点击「开始背诵」后才继续累计，避免把离线时间算进去。
+     */
+    fun restore(poemId: String, title: String, author: String, activeMs: Long) {
+        _state.value = SessionState(
+            poemId = poemId,
+            title = title,
+            author = author,
+            running = false,
+            activeMs = activeMs.coerceAtLeast(0),
+            segmentStartedAt = null,
+        )
+    }
+
+    /**
+     * 切换到另一首诗：先结束旧会话（返回落库数据），再立刻开始新会话。
+     * 用于「暂停着 A，又打开 B 点开始背诵」的场景，避免误续 A。
+     */
+    fun switchTo(
+        poemId: String,
+        title: String,
+        author: String,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): FinishedSession? {
+        val previous = if (_state.value.poemId != null) finish(nowMillis) else null
+        start(poemId, title, author, nowMillis)
+        return previous
+    }
 }
 
 data class FinishedSession(

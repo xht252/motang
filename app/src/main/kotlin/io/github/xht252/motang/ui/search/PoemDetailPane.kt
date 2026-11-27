@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +55,15 @@ fun PoemDetailPane(
     val tokens = LocalInkTokens.current
     val fontScale = LocalFontScale.current
     var vertical by rememberSaveable { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+
+    // 生成结束后自动定位到结果区；等待一帧让文本完成布局再滚动。
+    LaunchedEffect(aiBusy, aiText.isNotBlank()) {
+        if (!aiBusy && aiText.isNotBlank()) {
+            kotlinx.coroutines.delay(80)
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val canVertical = allowVertical && maxWidth >= tokens.verticalMinWidth
@@ -64,7 +74,7 @@ fun PoemDetailPane(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             androidx.compose.foundation.layout.Row(

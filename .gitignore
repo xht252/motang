@@ -11,6 +11,7 @@ captures/
 # Android 打包产物
 *.apk
 *.aab
+/dist/
 *.ap_
 *.zip
 native-debug-symbols.zip
@@ -64,7 +65,11 @@ npm-debug.log*
 # ---------------------------------------------------------------------------
 # 源数据 228 MB（data/Poetry，MIT，Copyright 2018 Werner）。
 # 出处与许可见 docs/DATA-SOURCES.md。
-data/
+# 注意必须写 /data/（仅根目录）：写成 data/ 会把 Kotlin 包 .../motang/data/ 也忽略掉。
+/data/
+
+# ui-ux-pro-max skill 的本地检索数据（~3 MB，保持原有「不随仓库分发」行为）。
+.kilo/skills/ui-ux-pro-max/data/
 
 # ETL 中间产物
 core-rs/out/
@@ -82,9 +87,11 @@ app/src/main/assets/models/
 # 字体文件（霞鹜文楷完整版 ~19MB，按需本地放置；见 docs/DATA-SOURCES.md）
 **/*.ttf
 **/*.otf
+# 字体子集化源文件（完整字库，不入库；subset-font.ps1 使用）
+font-src/
 # 端侧模型（M5）：2.2 GB，绝不可入库
 # MiniCPM5-2B-Q4_K_M.gguf（文本解析）+ Qwen3-ASR-0.6B-Q8_0.gguf（语音转写）
-model/
+/model/
 # llama.cpp host 构建产物
 llm/build-host/
 # Python 缓存（ui-ux-pro-max skill 脚本）

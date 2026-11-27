@@ -10,8 +10,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.unit.dp
 import io.github.xht252.motang.data.StudySession
 import io.github.xht252.motang.ui.theme.LocalInkTokens
@@ -20,6 +22,8 @@ import io.github.xht252.motang.ui.theme.LocalInkTokens
 @Composable
 fun MasteredPane(
     sessions: List<StudySession>,
+    onUnmark: (String) -> Unit = {},
+    onDelete: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalInkTokens.current
@@ -64,6 +68,12 @@ fun MasteredPane(
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.pencil,
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TextButton(onClick = { onUnmark(s.poemId) }) { Text("取消已背会") }
+                        TextButton(onClick = { onDelete(s.id) }) { Text("删除记录") }
+                    }
                 }
                 HorizontalDivider(color = tokens.hairline)
             }

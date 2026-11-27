@@ -25,7 +25,11 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -123,7 +127,8 @@ object ReminderScheduler {
 /** 降级路径：WorkManager 周期任务。 */
 class ReminderWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
-        ReminderNotifier.notifyDaily(applicationContext)
+        // Worker 本身在后台线程，允许阻塞取诗（ffi 不在主线程）。
+        runBlocking { ReminderNotifier.notifyDaily(applicationContext) }
         return Result.success()
     }
 }
@@ -132,14 +137,23 @@ class ReminderWorker(context: Context, params: WorkerParameters) : Worker(contex
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ReminderScheduler.ACTION_REMIND) return
-        ReminderNotifier.notifyDaily(context)
 
-        // 链式注册次日，避免只响一次。
+        // 链式注册次日，避免只响一次；先同步注册，不受取诗耗时影响。
         val settings = runBlocking {
             (context.applicationContext as? MotangApplication)?.settings?.reminderNow()
-        } ?: return
-        if (settings.enabled) {
+        }
+        if (settings?.enabled == true) {
             ReminderScheduler.apply(context, true, settings.hour, settings.minute)
+        }
+
+        // 取诗要读语料，放到 IO 线程；goAsync 保证广播生命周期覆盖异步工作。
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                ReminderNotifier.notifyDaily(context)
+            } finally {
+                pending.finish()
+            }
         }
     }
 }
@@ -182,7 +196,7 @@ object ReminderNotifier {
         "无边落木萧萧下，不尽长江滚滚来。",
     )
 
-    fun notifyDaily(context: Context) {
+    suspend fun notifyDaily(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -196,6 +210,8 @@ object ReminderNotifier {
 
         val content = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // 深链到打卡页，而不是默认检索页。
+            putExtra(MainActivity.EXTRA_DESTINATION, MainActivity.DESTINATION_CHECKIN)
         }
         val contentPending = PendingIntent.getActivity(
             context,
@@ -204,12 +220,13 @@ object ReminderNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val quote = QUOTES.random()
+        val (quote, source) = pickQuote(context)
+        val bigText = if (source != null) "$quote\n—— $source" else quote
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_edit)
             .setContentTitle("今日一诗")
             .setContentText(quote)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(quote))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setContentIntent(contentPending)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -218,6 +235,27 @@ object ReminderNotifier {
             .build()
 
         manager.notify(NOTIFICATION_ID, notification)
+    }
+
+    /**
+     * 优先从诗库随机取一句（带出处），失败则回退内置名句。
+     *
+     * 只在 IO 线程调用；语料未展开/文件缺失时不能影响提醒本身。
+     */
+    private suspend fun pickQuote(context: Context): Pair<String, String?> {
+        val app = context.applicationContext as? MotangApplication
+        if (app != null) {
+            runCatching {
+                val poem = app.repository.randomPoem() ?: return@runCatching null
+                val line = poem.paragraphs.firstOrNull { it.isNotBlank() }
+                    ?: return@runCatching null
+                val clause = line.split('，', '。', '？', '！')
+                    .firstOrNull { it.isNotBlank() }
+                    ?: return@runCatching null
+                "$clause。" to "《${poem.title}》${poem.author}"
+            }.getOrNull()?.let { return it }
+        }
+        return QUOTES.random() to null
     }
 
     private fun ensureChannel(context: Context, manager: NotificationManager) {

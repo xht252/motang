@@ -54,6 +54,14 @@ enum class Destination(val label: String) {
 
     /** 从设置进入的子页，不占顶层导航位。 */
     Model("模型管理"),
+    About("关于与许可"),
+}
+
+private fun destinationFrom(value: String?): Destination? = when (value) {
+    io.github.xht252.motang.MainActivity.DESTINATION_CHECKIN -> Destination.CheckIn
+    io.github.xht252.motang.MainActivity.DESTINATION_MODEL -> Destination.Model
+    io.github.xht252.motang.MainActivity.DESTINATION_ABOUT -> Destination.About
+    else -> null
 }
 
 /** 顶层导航只列这些；Model 是设置内的二级页面。 */
@@ -88,6 +96,7 @@ fun widthClassFor(widthDp: Int): WidthClass = when {
 @Composable
 fun MotangScaffold(
     widthDp: Int,
+    initialDestination: String? = null,
     state: SearchUiState,
     fontScale: FontScale,
     onFontScaleChange: (FontScale) -> Unit,
@@ -102,6 +111,8 @@ fun MotangScaffold(
     session: io.github.xht252.motang.domain.SessionState,
     onToggleSession: () -> Unit,
     onMarkMastered: () -> Unit,
+    onUnmarkMastered: (String) -> Unit = {},
+    onDeleteMastered: (Long) -> Unit = {},
     onFinishSession: () -> Unit,
     aiText: String,
     aiBusy: Boolean,
@@ -110,18 +121,30 @@ fun MotangScaffold(
     modelPath: String,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onLoadMore: () -> Unit = {},
+    onLoadAuthors: (String) -> Unit = {},
+    onAuthorSelected: (String) -> Unit = {},
+    onUseRecent: (String) -> Unit = {},
     onOpenPoem: (String) -> Unit,
     onClosePoem: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var destination by rememberSaveable { mutableStateOf(Destination.Search) }
+    var destination by rememberSaveable {
+        mutableStateOf(destinationFrom(initialDestination) ?: Destination.Search)
+    }
+    // 应用已在前台时再次点击通知：singleTop 走 onNewIntent，这里跟随目标切换。
+    androidx.compose.runtime.LaunchedEffect(initialDestination) {
+        destinationFrom(initialDestination)?.let { destination = it }
+    }
     val widthClass = widthClassFor(widthDp)
 
     NavigationSuiteScaffold(
         modifier = modifier.fillMaxSize(),
         navigationSuiteItems = {
             // 子页仍高亮其入口（设置），避免导航栏没有选中项。
-            val highlighted = if (destination == Destination.Model) {
+            val highlighted = if (destination == Destination.Model ||
+                destination == Destination.About
+            ) {
                 Destination.Settings
             } else {
                 destination
@@ -140,6 +163,7 @@ fun MotangScaffold(
                                 Destination.Mastered -> Icons.Filled.Star
                                 Destination.Settings -> Icons.Filled.Settings
                                 Destination.Model -> Icons.Filled.Settings
+                                Destination.About -> Icons.Filled.Settings
                             },
                             contentDescription = entry.label,
                         )
@@ -157,6 +181,10 @@ fun MotangScaffold(
                         state = state,
                         onQueryChange = onQueryChange,
                         onSubmit = onSubmit,
+                        onLoadMore = onLoadMore,
+                        onLoadAuthors = onLoadAuthors,
+                        onAuthorSelected = onAuthorSelected,
+                        onUseRecent = onUseRecent,
                         onOpenPoem = onOpenPoem,
                         onClosePoem = onClosePoem,
                         session = session,
@@ -186,6 +214,8 @@ fun MotangScaffold(
                     )
                     Destination.Mastered -> io.github.xht252.motang.ui.checkin.MasteredPane(
                         sessions = mastered,
+                        onUnmark = onUnmarkMastered,
+                        onDelete = onDeleteMastered,
                     )
                     Destination.Settings -> SettingsPane(
                         fontScale = fontScale,
@@ -193,8 +223,12 @@ fun MotangScaffold(
                         reminder = reminder,
                         onReminderChange = onReminderChange,
                         onOpenModelManager = { destination = Destination.Model },
+                        onOpenAbout = { destination = Destination.About },
                     )
                     Destination.Model -> ModelManagerDestination(
+                        onBack = { destination = Destination.Settings },
+                    )
+                    Destination.About -> io.github.xht252.motang.ui.about.AboutPane(
                         onBack = { destination = Destination.Settings },
                     )
                 }
@@ -209,6 +243,10 @@ private fun SearchDestination(
     state: SearchUiState,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onLoadMore: () -> Unit,
+    onLoadAuthors: (String) -> Unit,
+    onAuthorSelected: (String) -> Unit,
+    onUseRecent: (String) -> Unit,
     onOpenPoem: (String) -> Unit,
     onClosePoem: () -> Unit,
     session: io.github.xht252.motang.domain.SessionState,
@@ -231,7 +269,16 @@ private fun SearchDestination(
     if (widthClass == WidthClass.Compact) {
         // 单栏：列表 ↔ 详情整页切换
         if (detail == null) {
-            SearchPane(state, onQueryChange, onSubmit, onOpenPoem)
+            SearchPane(
+                state = state,
+                onQueryChange = onQueryChange,
+                onSubmit = onSubmit,
+                onOpenPoem = onOpenPoem,
+                onLoadMore = onLoadMore,
+                onLoadAuthors = onLoadAuthors,
+                onAuthorSelected = onAuthorSelected,
+                onUseRecent = onUseRecent,
+            )
         } else {
             PoemDetailPane(
                 detail = detail,
@@ -257,6 +304,10 @@ private fun SearchDestination(
             onQueryChange = onQueryChange,
             onSubmit = onSubmit,
             onOpenPoem = onOpenPoem,
+            onLoadMore = onLoadMore,
+            onLoadAuthors = onLoadAuthors,
+            onAuthorSelected = onAuthorSelected,
+            onUseRecent = onUseRecent,
             modifier = Modifier
                 .widthIn(min = 320.dp, max = 380.dp)
                 .fillMaxHeight(),
@@ -307,6 +358,7 @@ private fun ModelManagerDestination(onBack: () -> Unit) {
         onDownload = viewModel::download,
         onActivate = viewModel::activate,
         onDelete = viewModel::delete,
+        onTierOverride = viewModel::setTierOverride,
         onClearMessage = viewModel::clearMessage,
         onBack = onBack,
     )

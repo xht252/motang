@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +44,7 @@ fun ModelManagerPane(
     onDownload: (ModelEntry) -> Unit,
     onActivate: (ModelEntry) -> Unit,
     onDelete: (ModelEntry) -> Unit,
+    onTierOverride: (ModelTier?) -> Unit,
     onClearMessage: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -64,7 +67,15 @@ fun ModelManagerPane(
             TextButton(onClick = onBack) { Text("返回") }
         }
 
-        DeviceSummary(ui.profile)
+        DeviceSummary(
+            profile = ui.profile,
+            detectedTier = ui.detectedTier,
+        )
+        TierOverrideRow(
+            detectedTier = ui.detectedTier,
+            overrideTier = ui.overrideTier,
+            onSelect = onTierOverride,
+        )
 
         if (ui.activePath.isNullOrBlank()) {
             Text(
@@ -135,7 +146,7 @@ fun ModelManagerPane(
 }
 
 @Composable
-private fun DeviceSummary(profile: DeviceProfile?) {
+private fun DeviceSummary(profile: DeviceProfile?, detectedTier: ModelTier?) {
     val tokens = LocalInkTokens.current
     if (profile == null) {
         Text("正在探测设备档位…", style = MaterialTheme.typography.bodySmall, color = tokens.pencil)
@@ -148,18 +159,51 @@ private fun DeviceSummary(profile: DeviceProfile?) {
             color = tokens.ink,
         )
         Text(
-            "内存 ${profile.totalRamMb / 1024} GB · 微基准 ${profile.benchmarkMs} ms" +
-                if (profile.emulator) " · 模拟器" else "",
+            "自动探测：${detectedTier?.label ?: "…"} · 内存 ${profile.totalRamMb / 1024} GB · " +
+                "微基准 ${profile.benchmarkMs} ms" + if (profile.emulator) " · 模拟器" else "",
             style = MaterialTheme.typography.bodySmall,
             color = tokens.pencil,
         )
         Text(
-            "SoC：${profile.socModel}",
+            "SoC：${profile.socModel}（仅记录，不参与机型白名单）",
             style = MaterialTheme.typography.labelSmall,
             color = tokens.pencil,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun TierOverrideRow(
+    detectedTier: ModelTier?,
+    overrideTier: ModelTier?,
+    onSelect: (ModelTier?) -> Unit,
+) {
+    val tokens = LocalInkTokens.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            "档位选择",
+            style = MaterialTheme.typography.labelMedium,
+            color = tokens.pencil,
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = overrideTier == null,
+                onClick = { onSelect(null) },
+                label = { Text("自动（${detectedTier?.label ?: "探测中"}）") },
+            )
+            ModelTier.entries.forEach { tier ->
+                FilterChip(
+                    selected = overrideTier == tier,
+                    onClick = { onSelect(tier) },
+                    label = { Text(tier.label) },
+                )
+            }
+        }
     }
 }
 
@@ -285,6 +329,7 @@ private fun ModelManagerPanePreview() {
                 onDownload = {},
                 onActivate = {},
                 onDelete = {},
+                onTierOverride = {},
                 onClearMessage = {},
                 onBack = {},
             )

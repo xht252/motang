@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.xht252.motang.data.SearchHitUi
 import io.github.xht252.motang.data.SearchRepository
+import io.github.xht252.motang.data.SettingsRepository
 import io.github.xht252.motang.data.toUi
 import io.github.xht252.motang.core.MotangException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +36,11 @@ data class SearchUiState(
     val selected: PoemDetail? = null,
     /** 本次结果是否包含正文扫描匹配。 */
     val fromBodyScan: Boolean = false,
+    /** 作者筛选候选（按前缀查询）。 */
+    val authors: List<String> = emptyList(),
+    val authorsLoading: Boolean = false,
+    /** 最近检索词。 */
+    val recent: List<String> = emptyList(),
 )
 
 data class PoemDetail(
@@ -51,13 +57,55 @@ data class PoemDetail(
  * 索引准备是一次性重活（解压 15MB + 建 5.7 万首索引），放在独立状态里，
  * 与检索状态解耦，避免 UI 在准备期间误发查询。
  */
-class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
+class SearchViewModel(
+    private val repository: SearchRepository,
+    private val settings: SettingsRepository,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
+    /** 作者候选请求序号，用于丢弃过期响应。 */
+    private var authorRequestId = 0
+
     init {
         prepareIndex()
+        viewModelScope.launch {
+            settings.recentQueries.collect { recent ->
+                _state.update { it.copy(recent = recent) }
+            }
+        }
+    }
+
+    /** 按前缀加载作者候选（作者筛选 UI）。 */
+    fun loadAuthors(prefix: String) {
+        val request = ++authorRequestId
+        viewModelScope.launch {
+            _state.update { it.copy(authorsLoading = true) }
+            runCatching { repository.listAuthors(prefix.trim(), limit = 50) }
+                .onSuccess { authors ->
+                    // 快速输入时只接受最后一次请求，避免旧结果覆盖新结果。
+                    if (request == authorRequestId) {
+                        _state.update { it.copy(authors = authors, authorsLoading = false) }
+                    }
+                }
+                .onFailure {
+                    if (request == authorRequestId) {
+                        _state.update { it.copy(authors = emptyList(), authorsLoading = false) }
+                    }
+                }
+        }
+    }
+
+    /** 选中作者：把作者名作为检索词并立即检索。 */
+    fun selectAuthor(author: String) {
+        _state.update { it.copy(query = author) }
+        submitSearch()
+    }
+
+    fun selectRecent(query: String) {
+        _state.update { it.copy(query = query) }
+        submitSearch()
     }
 
     private fun prepareIndex() {
@@ -109,6 +157,7 @@ class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
         }
 
         viewModelScope.launch {
+            settings.addRecentQuery(query)
             _state.update { it.copy(loading = true, error = null, page = 1) }
             runCatching { repository.search(query, page = 1, pageSize = PAGE_SIZE) }
                 .onSuccess { page ->
@@ -155,6 +204,11 @@ class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
                             total = page.total.toInt(),
                         )
                     }
+                    Log.i(
+                        TAG,
+                        "loadMore page=$nextPage added=${page.hits.size} " +
+                            "shown=${_state.value.hits.size}/${_state.value.total}",
+                    )
                 }
                 .onFailure { error ->
                     _state.update {
@@ -195,14 +249,17 @@ class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
         private const val PAGE_SIZE = 20
         private const val TAG = "MotangM1"
 
-        fun factory(repository: SearchRepository): ViewModelProvider.Factory =
+        fun factory(
+            repository: SearchRepository,
+            settings: SettingsRepository,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(SearchViewModel::class.java)) {
                         "未知 ViewModel：$modelClass"
                     }
-                    return SearchViewModel(repository) as T
+                    return SearchViewModel(repository, settings) as T
                 }
             }
     }

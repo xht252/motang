@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
  * 不看折叠状态、不看机型。
  */
 @Composable
-fun MotangApp(initialQuery: String? = null) {
+fun MotangApp(initialQuery: String? = null, initialDestination: String? = null) {
     val configuration = LocalConfiguration.current
     val widthDp = configuration.screenWidthDp
     val application = LocalContext.current.applicationContext as? MotangApplication
@@ -51,7 +51,7 @@ fun MotangApp(initialQuery: String? = null) {
     }
 
     val viewModel: SearchViewModel = viewModel(
-        factory = SearchViewModel.factory(application.repository),
+        factory = SearchViewModel.factory(application.repository, application.settings),
     )
     val state by viewModel.state.collectAsState()
 
@@ -152,44 +152,64 @@ fun MotangApp(initialQuery: String? = null) {
         )
     }.value
 
-    // 启动时结算上次未完成的会话（进程被杀/崩溃），实现「可恢复或安全结算」。
+    val recordFinished: suspend (io.github.xht252.motang.domain.FinishedSession) -> Unit = { done ->
+        study.record(
+            poemId = done.poemId,
+            title = done.title,
+            author = done.author,
+            startedAt = done.startedAt,
+            endedAt = done.endedAt,
+            activeMs = done.activeMs,
+            mastered = false,
+            day = done.day,
+        )
+        // 有会话即视为当日打卡。
+        application.settings.checkInToday()
+        application.settings.clearOngoing()
+        statsVersion++
+    }
+
+    // 启动时恢复上次未结算的会话：保留已累计时长，但保持暂停，由用户决定是否继续。
     LaunchedEffect(Unit) {
         application.settings.loadOngoing()?.let { left ->
-            study.record(
-                poemId = left.poemId,
-                title = left.title,
-                author = left.author,
-                startedAt = left.startedAt,
-                endedAt = System.currentTimeMillis(),
-                activeMs = left.activeMs,
-                mastered = false,
-            )
-            application.settings.clearOngoing()
-            statsVersion++
+            tracker.restore(left.poemId, left.title, left.author, left.activeMs)
+            viewModel.openPoem(left.poemId)
         }
     }
 
     val onToggleSession: () -> Unit = {
         val current = tracker.state.value
-        if (current.poemId == null) {
-            state.selected?.let { tracker.start(it.poemId, it.title, it.author) }
-        } else if (current.running) {
-            // 暂停时不落库；再次点击继续。长按/离开详情时才结算（见 onClosePoem）。
-            tracker.pause()
+        val selected = state.selected
+        val finished = if (selected != null &&
+            current.poemId != null &&
+            current.poemId != selected.poemId
+        ) {
+            // 暂停着 A 却打开 B 点开始：先结算 A，再为 B 计时。
+            tracker.switchTo(selected.poemId, selected.title, selected.author)
         } else {
-            tracker.resume()
+            when {
+                current.poemId == null -> selected?.let {
+                    tracker.start(it.poemId, it.title, it.author)
+                }
+                current.running -> tracker.pause()
+                else -> tracker.resume()
+            }
+            null
         }
-        // 持久化未结算会话：进程被杀后下次启动可安全结算。
+
+        // 持久化未结算会话：进程被杀后下次启动可恢复。
         tracker.state.value.poemId?.let { id ->
             val s = tracker.state.value
+            val snapshot = tracker.snapshotMs()
             scope.launch {
+                finished?.let { recordFinished(it) }
                 application.settings.saveOngoing(
                     io.github.xht252.motang.data.OngoingSession(
                         poemId = id,
                         title = s.title,
                         author = s.author,
-                        activeMs = tracker.snapshotMs(),
-                        startedAt = System.currentTimeMillis() - tracker.snapshotMs(),
+                        activeMs = snapshot,
+                        startedAt = System.currentTimeMillis() - snapshot,
                     ),
                 )
             }
@@ -198,22 +218,7 @@ fun MotangApp(initialQuery: String? = null) {
 
     val finishSession: () -> Unit = {
         tracker.finish()?.let { done ->
-            scope.launch {
-                study.record(
-                    poemId = done.poemId,
-                    title = done.title,
-                    author = done.author,
-                    startedAt = done.startedAt,
-                    endedAt = done.endedAt,
-                    activeMs = done.activeMs,
-                    mastered = false,
-                    day = done.day,
-                )
-                // 有会话即视为当日打卡。
-                application.settings.checkInToday()
-                application.settings.clearOngoing()
-                statsVersion++
-            }
+            scope.launch { recordFinished(done) }
         }
     }
 
@@ -232,6 +237,7 @@ fun MotangApp(initialQuery: String? = null) {
     MotangTheme(fontScale = fontScale.multiplier) {
         MotangScaffold(
             widthDp = widthDp,
+            initialDestination = initialDestination,
             state = state,
             fontScale = fontScale,
             onFontScaleChange = { scale ->
@@ -261,6 +267,18 @@ fun MotangApp(initialQuery: String? = null) {
                     }
                 }
             },
+            onUnmarkMastered = { poemId ->
+                scope.launch {
+                    study.unmarkMastered(poemId)
+                    statsVersion++
+                }
+            },
+            onDeleteMastered = { id ->
+                scope.launch {
+                    study.deleteSession(id)
+                    statsVersion++
+                }
+            },
             onFinishSession = finishSession,
             aiText = aiText,
             aiBusy = aiBusy,
@@ -270,6 +288,7 @@ fun MotangApp(initialQuery: String? = null) {
             onExplain = {
                 val sel = state.selected
                 if (sel != null && !aiBusy) {
+                    val targetId = sel.poemId
                     scope.launch {
                         if (modelPath.isBlank()) {
                             aiText = "尚未安装端侧模型，请到「设置 → 模型管理」下载后再试。"
@@ -278,41 +297,56 @@ fun MotangApp(initialQuery: String? = null) {
                         aiBusy = true
                         aiText = ""
                         // 1) 先查缓存：命中即 0 等待返回。
-                        val cached = explanations.get(sel.poemId, PROMPT_VER, activeModelId)
+                        val cached = explanations.get(targetId, PROMPT_VER, activeModelId)
                         if (cached != null) {
-                            aiText = cached
+                            if (state.selected?.poemId == targetId) aiText = cached
                             aiBusy = false
                             return@launch
                         }
                         val error = runCatching {
                             llmClient.loadModel(modelPath, 6, 2048)
                         }.getOrElse { it.message ?: "加载失败" }
-                        aiText = if (error.isNotEmpty()) {
+                        val result = if (error.isNotEmpty()) {
                             "模型加载失败：$error"
                         } else {
-                            val generated = runCatching {
+                            runCatching {
                                 llmClient.generateStream(
                                     prompt = buildMacroPrompt(sel.title, sel.author, sel.paragraphs),
                                     maxTokens = 640,
                                     temperature = 0.3f,
                                 ) { delta ->
                                     // 流式追加：首个 token 即可见，避免 25s 空白。
-                                    aiText += delta
+                                    // 用户切到别的诗后不再污染新页面。
+                                    if (state.selected?.poemId == targetId) aiText += delta
                                 }
                             }.getOrElse { "生成失败：${it.message}" }
-                            // 2) 成功后写缓存，二次进入零等待。
-                            if (generated.isNotBlank() && !generated.startsWith("生成失败")) {
-                                explanations.put(sel.poemId, PROMPT_VER, activeModelId, generated)
-                            }
-                            generated
                         }
+                        // 2) 成功后写缓存，二次进入零等待。
+                        if (result.isNotBlank() &&
+                            !result.startsWith("生成失败") &&
+                            !result.startsWith("模型加载失败")
+                        ) {
+                            explanations.put(targetId, PROMPT_VER, activeModelId, result)
+                        }
+                        // 生成结束：仅在仍停留在同一首诗时一次性补齐（也覆盖无流式回调的情况）。
+                        if (state.selected?.poemId == targetId) aiText = result
                         aiBusy = false
                     }
                 }
             },
             onQueryChange = viewModel::onQueryChange,
             onSubmit = viewModel::submitSearch,
-            onOpenPoem = viewModel::openPoem,
+            onLoadMore = viewModel::loadMore,
+            onLoadAuthors = viewModel::loadAuthors,
+            onAuthorSelected = viewModel::selectAuthor,
+            onUseRecent = viewModel::selectRecent,
+            onOpenPoem = { poemId ->
+                // 切换诗文时清掉上一首的 AI 结果，避免张冠李戴。
+                if (state.selected?.poemId != poemId) {
+                    aiText = ""
+                }
+                viewModel.openPoem(poemId)
+            },
             onClosePoem = {
                 finishSession()
                 viewModel.closePoem()

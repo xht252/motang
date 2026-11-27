@@ -19,16 +19,25 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.xht252.motang.MotangApplication
+import io.github.xht252.motang.data.ExplanationRepository
 import io.github.xht252.motang.data.FontScale
 import io.github.xht252.motang.ui.theme.LocalInkTokens
 import io.github.xht252.motang.ui.theme.MotangTheme
+import kotlinx.coroutines.launch
 
 /**
  * 设置页（M2 起提供字号）。
@@ -45,11 +54,14 @@ fun SettingsPane(
     reminder: io.github.xht252.motang.data.ReminderSettings,
     onReminderChange: (io.github.xht252.motang.data.ReminderSettings) -> Unit,
     onOpenModelManager: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalInkTokens.current
+    val context = LocalContext.current
     // 仅在 vivo 设备展示 OriginOS 白名单引导（Build.MANUFACTURER 只用于展示文案，不参与布局）。
     val isVivo = android.os.Build.MANUFACTURER.equals("vivo", ignoreCase = true)
+    var jumpFailed by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -176,6 +188,44 @@ fun SettingsPane(
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.pencil,
             )
+            // 只使用标准系统入口；跳不过去时回退上方文案，不猜测厂商私有组件名。
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val ok = runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:${context.packageName}"),
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }.isSuccess
+                        jumpFailed = !ok
+                    },
+                ) { Text("打开应用设置") }
+                OutlinedButton(
+                    onClick = {
+                        val ok = runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }.isSuccess
+                        jumpFailed = !ok
+                    },
+                ) { Text("电池优化") }
+            }
+            if (jumpFailed) {
+                Text(
+                    "无法自动跳转，请按上面步骤手动设置。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
 
         HorizontalDivider(color = tokens.hairline)
@@ -195,8 +245,24 @@ fun SettingsPane(
 
         HorizontalDivider(color = tokens.hairline)
 
+        // ---------------- AI 缓存（M6） ----------------
+        ExplanationCacheSection()
+
+        HorizontalDivider(color = tokens.hairline)
+
         // ---------------- 数据迁移（M6） ----------------
         DataTransferSection()
+
+        HorizontalDivider(color = tokens.hairline)
+
+        // ---------------- 关于与许可 ----------------
+        Text("关于", style = MaterialTheme.typography.titleMedium, color = tokens.ink)
+        Text(
+            "数据与字体许可、AI 生成说明。",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.pencil,
+        )
+        OutlinedButton(onClick = onOpenAbout) { Text("关于与许可") }
 
         HorizontalDivider(color = tokens.hairline)
 
@@ -221,6 +287,37 @@ fun SettingsPane(
             style = MaterialTheme.typography.bodySmall,
             color = tokens.pencil,
         )
+    }
+}
+
+@Composable
+private fun ExplanationCacheSection() {
+    val context = LocalContext.current
+    val app = context.applicationContext as? MotangApplication ?: return
+    val scope = rememberCoroutineScope()
+    val repository = remember(app) { ExplanationRepository(context) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val tokens = LocalInkTokens.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("AI 缓存", style = MaterialTheme.typography.titleMedium, color = tokens.ink)
+        Text(
+            "清空已生成的解析；换 Prompt / 换模型也会自动失效。",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.pencil,
+        )
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    runCatching { repository.clear() }
+                        .onSuccess { message = "已清空 AI 解析缓存" }
+                        .onFailure { message = it.message ?: "清空失败" }
+                }
+            },
+        ) { Text("清空 AI 解析缓存") }
+        message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = tokens.seal)
+        }
     }
 }
 
