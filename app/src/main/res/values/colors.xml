@@ -2,7 +2,7 @@
 <resources>
     <!-- 宣纸底，与 Compose 侧 theme/Theme.kt 的 XuanPaper 保持一致。 -->
     <color name="xuan_paper">#F5F0E6</color>
-    <!-- 图标：墨底 + 印章红，与 adaptive icon 一致。 -->
-    <color name="ic_launcher_background">#1B1B1B</color>
+    <!-- 图标：宣纸底 + 墨色圆盘 + 印章红，与 adaptive icon 一致。 -->
+    <color name="ic_launcher_background">#F5F0E6</color>
     <color name="seal_red">#B23A2B</color>
 </resources>

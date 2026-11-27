@@ -394,10 +394,10 @@ fn list_authors(meta_dir: String, prefix: String, limit: u32) -> Result<Vec<Stri
 | release 构建 | ✅ 通过 |
 | 链接期 strip | `libmotang_llm.so` 60.7 MB → 约 7 MB（AGP debugSymbolLevel 对本模块无效，改 `-s`） |
 | R8 full mode | ✅ `isMinifyEnabled/isShrinkResources` 打开，dex 收缩 |
-| **APK 体积** | 202.4 → 141.6 MB；字体子集化后 **134.0 MB** |
+| **APK 体积** | 202.4 → 141.6 MB；字体子集化后 **134.1 MB** |
 | 16KB 对齐 | `libmotang_ffi.so` / `libmotang_llm.so` LOAD 均 `0x4000` |
 
-**体积构成（134.0 MB）**：语料 111.5 MB（83%）+ 字体 7.3 MB（子集，13,447 字符）
+**体积构成（134.1 MB）**：语料 111.5 MB（83%）+ 字体 7.3 MB（子集，13,447 字符）
 + dex≈15 MB + so≈16 MB。
 
 **P0 已完成（2026-11-27）**
@@ -410,8 +410,8 @@ fn list_authors(meta_dir: String, prefix: String, limit: u32) -> Result<Vec<Stri
 | 导出/导入 | zip：`manifest.json`（format/dbVersion/app 版本/条目校验和）+ 会话/解析/偏好；导入先全量校验再 Room 事务恢复 |
 | 迁移排除项 | 模型文件不打包；`ongoing_*` 不迁移（避免重复计时） |
 | 发布验收 | `.kilo/scripts/verify-release.ps1` + `docs/RELEASE-BASELINE.json`：签名指纹、versionCode 递增、arm64-only、16KB（警告） |
-| 版本 | `versionCode 10005 / versionName 1.0.5`；证书 SHA-256 `81b9bd1a…7b52b3` 与基线一致 |
-| APK | **134.0 MB**（release，仅 arm64-v8a） |
+| 版本 | `versionCode 10006 / versionName 1.0.6`；证书 SHA-256 `81b9bd1a…7b52b3` 与基线一致 |
+| APK | **134.1 MB**（release，仅 arm64-v8a） |
 | 字体子集化 | 24.7 → 7.3 MB；`subset-font.ps1` + Rust `charset` bin，覆盖语料与 UI 源码字符 |
 
 **P1 已完成（2026-11-27，模拟器烟测）**

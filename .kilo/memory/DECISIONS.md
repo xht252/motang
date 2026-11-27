@@ -398,7 +398,7 @@ SHA-256（哈希取自 ModelScope 仓库 API 的 `Sha256`）。2026-11-27 在模
 
 **基线**：上一版 `10000 / 1.0.0`，证书 SHA-256
 `81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3`。
-M6 提升到 `10005 / 1.0.5`，脚本实测全部 PASS。
+M6 提升到 `10006 / 1.0.6`，脚本实测全部 PASS。
 
 **理由**：自签直装最致命的失败是「换签名 → 无法覆盖安装 → 用户卸载 → Room 数据丢失」，
 版本不递增则系统直接拒绝覆盖。两项都必须在分发前自动检查，不能靠记忆。
@@ -435,7 +435,7 @@ M6 提升到 `10005 / 1.0.5`，脚本实测全部 PASS。
 
 **结果**：24.7 MB → 7.3 MB（请求 13,447 字符，字体覆盖 13,335；
 缺失 113 个全是 U+202A 与私用区，属于语料噪声，UI 字符无缺失）。
-release APK 141.7 → 134.0 MB。
+release APK 141.7 → 134.1 MB。
 
 **约定**：
 - 完整字库放 `font-src/LXGWWenKai-Regular.ttf`（gitignored），子集写回 assets；
@@ -507,7 +507,7 @@ Qwen3 思考闭合后的答案展示待真机确认。
 
 ---
 
-## 35. 1.0.5 提醒可靠性 + 应用图标
+## 35. 1.0.5 提醒可靠性 + 初版应用图标
 
 **提醒不显示的根因与修复**：
 1. 旧渠道 `daily_reminder_v2` 为 `IMPORTANCE_LOW` + `.setSilent(true)`，
@@ -527,3 +527,21 @@ Qwen3 思考闭合后的答案展示待真机确认。
 **图标**：新增自适应矢量图标（墨底 `#1B1B1B` + 弯月/三行诗/印章红 `#B23A2B`），
 v26 只含 background/foreground，v33 额外提供 monochrome；通知用单色剪影。
 AI 出图提示词与接入步骤写在 `docs/APP-ICON-PROMPT.md`。
+
+---
+
+## 37. 最终应用图标：直接采用用户提供的 1.png（不重绘）
+
+**源文件**：`E:\github\1.png`，1626×1641，四角 `#FFFBF5` 不透明。
+用户明确要求「用这个图标，不要变」，因此不再使用矢量重绘方案。
+
+**处理**：
+- 右侧/底部补 `#FFFBF5` 成 1641×1641 正方形（不裁切原图）。
+- 高质量双三次缩放到 mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192，
+  同时生成 `ic_launcher_round.png`。
+- `AndroidManifest` 的 `icon`/`roundIcon` 指向 mipmap PNG。
+- 删除 `mipmap-anydpi-v26|v33` 与 `ic_launcher_foreground/monochrome`，
+  防止自适应层覆盖原图；通知小图标仍保留单色 `ic_notification.xml`。
+
+**验证**：`aapt2 dump badging` 显示 application-icon-160/240/320/480/640
+均为 PNG；`verify-release.ps1 -AllowSameVersion` 全部 PASS；基线更新到 10006。
