@@ -68,6 +68,8 @@ android {
         }
         release {
             ndk { abiFilters += listOf("arm64-v8a") }
+            // 不打符号表：llama.cpp 的 so 未 strip 时约 60 MB，strip 后约 8 MB。
+            ndk { debugSymbolLevel = "none" }
         }
     }
 

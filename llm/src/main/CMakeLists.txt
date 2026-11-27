@@ -47,4 +47,6 @@ target_compile_options(motang_llm PRIVATE -O3 -fvisibility=hidden)
 target_link_options(motang_llm PRIVATE
     "-Wl,-z,max-page-size=16384"
     "-Wl,--gc-sections"
+    # 链接期 strip：llama.cpp 符号极多，unstripped 约 60 MB，strip 后约 8 MB。
+    "-s"
 )
