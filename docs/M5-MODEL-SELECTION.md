@@ -1,4 +1,9 @@
-# M5 · 端侧模型选型（最终版，2026-11-25）
+# M5 · 端侧模型选型（历史记录，2026-11-25）
+
+> **M6 更新（2026-11-27）**：下载源已改为 ModelScope（魔搭）国内源，
+> 并在 `app/src/main/assets/model_catalog.json` 扩展到 14 个 GGUF
+> （Qwen2.5 / Qwen3 / DeepSeek-R1 / MiniCPM / InternLM / GLM-Edge）。
+> 本文的单一模型结论仅保留作选型过程记录，实际由运行时档位与用户选择决定。
 
 ## 决策摘要
 

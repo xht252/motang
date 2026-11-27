@@ -55,8 +55,8 @@ fun ModelManagerPane(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -122,6 +122,7 @@ fun ModelManagerPane(
             ModelCard(
                 row = row,
                 recommended = row.entry.id == ui.recommendedId,
+                tooBig = ui.profile?.let { row.entry.minRamMb > it.nominalRamMb } == true,
                 busy = ui.busy,
                 onDownload = { onDownload(row.entry) },
                 onActivate = { onActivate(row.entry) },
@@ -131,7 +132,7 @@ fun ModelManagerPane(
         }
 
         Text(
-            "模型文件较大，不包含在「导出备份」中；换机后需重新下载或手动拷入。",
+            "模型从 ModelScope（魔搭）国内源下载；完成后自动启用，无需手动配置路径。",
             style = MaterialTheme.typography.bodySmall,
             color = tokens.pencil,
         )
@@ -211,6 +212,7 @@ private fun TierOverrideRow(
 private fun ModelCard(
     row: ModelRowState,
     recommended: Boolean,
+    tooBig: Boolean,
     busy: Boolean,
     onDownload: () -> Unit,
     onActivate: () -> Unit,
@@ -240,10 +242,21 @@ private fun ModelCard(
             }
         }
 
+        val spec = listOf(entry.family, entry.params, entry.quant)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        if (spec.isNotBlank()) {
+            Text(
+                text = spec,
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.pencil,
+            )
+        }
         Text(
-            "要求 ${entry.tier.label}档 · 最低内存 ${entry.minRamMb} MB · ${formatSize(entry.sizeBytes)}",
+            "要求 ${entry.tier.label}档 · 最低内存 ${entry.minRamMb / 1024} GB · " +
+                "${formatSize(entry.sizeBytes)} · ModelScope",
             style = MaterialTheme.typography.bodySmall,
-            color = tokens.pencil,
+            color = if (tooBig) MaterialTheme.colorScheme.error else tokens.pencil,
         )
         if (entry.note.isNotBlank()) {
             Text(entry.note, style = MaterialTheme.typography.bodySmall, color = tokens.pencil)
@@ -280,7 +293,9 @@ private fun ModelCard(
                         OutlinedButton(onClick = onDelete, enabled = !busy) { Text("删除") }
                     }
                     entry.downloadUrl.isNotBlank() -> {
-                        Button(onClick = onDownload, enabled = !busy) { Text("下载") }
+                        Button(onClick = onDownload, enabled = !busy && !tooBig) {
+                            Text(if (tooBig) "内存不足" else "下载")
+                        }
                     }
                     else -> {
                         Text(
@@ -307,8 +322,12 @@ private fun ModelManagerPanePreview() {
     val entry = ModelEntry(
         id = "qwen2.5-1.5b-instruct-q4km",
         displayName = "Qwen2.5-1.5B Instruct（Q4_K_M）",
-        fileName = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-        downloadUrl = "https://example.invalid/model.gguf",
+        family = "Qwen2.5",
+        params = "1.5B",
+        quant = "Q4_K_M",
+        fileName = "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        repo = "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+        downloadUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/master/qwen2.5-1.5b-instruct-q4_k_m.gguf",
         sizeBytes = 1117320736,
         sha256 = "",
         minRamMb = 4096,

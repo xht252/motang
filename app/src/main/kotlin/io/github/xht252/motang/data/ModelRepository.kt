@@ -37,7 +37,12 @@ enum class ModelTier(val rank: Int, val label: String) {
 data class ModelEntry(
     val id: String,
     val displayName: String,
+    val family: String,
+    val params: String,
+    val quant: String,
     val fileName: String,
+    /** 上游仓库（用于展示与排查，不参与下载逻辑）。 */
+    val repo: String,
     val downloadUrl: String,
     val sizeBytes: Long,
     val sha256: String,
@@ -54,7 +59,10 @@ data class DeviceProfile(
     val benchmarkMs: Long,
     val tier: ModelTier,
     val emulator: Boolean,
-)
+) {
+    /** 厂商标称内存（7.7 GB 归到 8 GB，2.1 GB 归到 2 GB），用于和 minRamMb 比较。 */
+    val nominalRamMb: Long get() = ((totalRamMb + 512) / 1024) * 1024
+}
 
 /** 模型目录（assets/model_catalog.json 的解析结果）。 */
 class ModelCatalog(val entries: List<ModelEntry>) {
@@ -80,7 +88,11 @@ class ModelCatalog(val entries: List<ModelEntry>) {
                         ModelEntry(
                             id = o.optString("id"),
                             displayName = o.optString("displayName", o.optString("id")),
+                            family = o.optString("family"),
+                            params = o.optString("params"),
+                            quant = o.optString("quant"),
                             fileName = o.optString("fileName"),
+                            repo = o.optString("repo"),
                             downloadUrl = o.optString("downloadUrl"),
                             sizeBytes = o.optLong("sizeBytes", 0L),
                             sha256 = o.optString("sha256"),
@@ -187,7 +199,11 @@ class ModelRepository(private val context: Context) {
      */
     fun recommend(profile: DeviceProfile): ModelEntry? =
         catalog.entries
-            .filter { !it.legacy && it.tier.rank <= profile.tier.rank }
+            .filter {
+                !it.legacy &&
+                    it.tier.rank <= profile.tier.rank &&
+                    it.minRamMb <= profile.nominalRamMb
+            }
             .sortedWith(
                 compareByDescending<ModelEntry> { it.tier.rank }
                     .thenByDescending { it.downloadUrl.isNotBlank() }
@@ -305,15 +321,38 @@ class ModelRepository(private val context: Context) {
         }
     }
 
-    private fun openConnection(entry: ModelEntry, offset: Long): HttpURLConnection =
-        (URL(entry.downloadUrl).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 20_000
-            readTimeout = 60_000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "motang-android")
-            if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
+    /**
+     * 打开下载连接，并手动跟随重定向。
+     *
+     * ModelScope 的 `resolve/master` 会 302 到 CDN；HttpURLConnection 自动跟随时
+     * 可能丢失 `Range`，导致续传退化为重下。这里自己跟 3xx 并保留 Range。
+     */
+    private fun openConnection(entry: ModelEntry, offset: Long): HttpURLConnection {
+        var url = URL(entry.downloadUrl)
+        var hops = 0
+        while (true) {
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "motang-android")
+                setRequestProperty("Accept", "application/octet-stream")
+                if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
+            }
+            val code = connection.responseCode
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (location.isNullOrBlank() || ++hops > 5) {
+                    error("下载重定向异常（HTTP $code）")
+                }
+                url = URL(url, location)
+                continue
+            }
+            return connection
         }
+    }
 
     fun delete(entry: ModelEntry): Boolean {
         File(modelsDir, "${entry.fileName}.part").delete()

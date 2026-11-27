@@ -116,6 +116,16 @@ class ModelManagerViewModel(application: Application) : AndroidViewModel(applica
 
     fun download(entry: ModelEntry) {
         if (_state.value.rows.firstOrNull { it.entry.id == entry.id }?.downloading == true) return
+        val profile = _state.value.profile
+        if (profile != null && entry.minRamMb > profile.nominalRamMb) {
+            _state.update {
+                it.copy(
+                    message = "该模型需要约 ${entry.minRamMb / 1024} GB 内存，" +
+                        "本机约 ${profile.nominalRamMb / 1024} GB，已取消下载。",
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _state.update { ui ->
                 ui.copy(
@@ -148,10 +158,8 @@ class ModelManagerViewModel(application: Application) : AndroidViewModel(applica
                     }
                     ModelDownloadNotifier.progress(appContext, entry.displayName, downloaded, total)
                 }
-                // 没有激活模型时，下载完成即启用，减少一步操作。
-                if (repository.activeEntry(settings.modelIdNow()) == null) {
-                    settings.setModelId(entry.id)
-                }
+                // 用户主动下载的目标模型即当前模型：下载完成自动切换，无需再点“启用”。
+                settings.setModelId(entry.id)
                 ModelDownloadNotifier.done(appContext, entry.displayName)
                 refresh()
                 _state.update { it.copy(message = "已安装 ${entry.displayName}") }

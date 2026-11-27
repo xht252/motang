@@ -38,8 +38,9 @@ fun AboutPane(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         androidx.compose.foundation.layout.Row(
             modifier = Modifier.fillMaxWidth(),
@@ -72,7 +73,8 @@ fun AboutPane(
         Section(
             title = "端侧推理",
             body = "llama.cpp（MIT License）+ uniffi 绑定；模型在设备本地运行，" +
-                "不上传诗文或提问。模型权重由用户自行下载或放置，遵循各自发布页的许可。",
+                "不上传诗文或提问。模型从 ModelScope（魔搭）国内源下载，" +
+                "遵循各模型发布页的许可。",
         )
 
         Section(
@@ -83,8 +85,8 @@ fun AboutPane(
 
         Section(
             title = "隐私",
-            body = "学习记录、解析缓存与设置仅保存在本机。App 仅在你主动下载模型时联网；" +
-                "不包含统计 SDK、广告 SDK 或 GMS 依赖。",
+            body = "学习记录、解析缓存与设置仅保存在本机。App 仅在你主动下载模型时" +
+                "访问 ModelScope；不包含统计 SDK、广告 SDK 或 GMS 依赖。",
         )
 
         HorizontalDivider(color = tokens.hairline)
