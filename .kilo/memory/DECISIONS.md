@@ -399,3 +399,77 @@ M6 提升到 `10001 / 1.0.1`，脚本实测全部 PASS。
 
 **理由**：自签直装最致命的失败是「换签名 → 无法覆盖安装 → 用户卸载 → Room 数据丢失」，
 版本不递增则系统直接拒绝覆盖。两项都必须在分发前自动检查，不能靠记忆。
+
+---
+
+## 28. 模型下载：断点续传 + 进度通知 + 档位手动覆盖
+
+- `.part` 保留已下载字节，重启后发 `Range`；服务端返回 200/416 时回退为从头下载。
+- SHA-256 校验覆盖「续传前缀 + 新增字节」：续传前先读 `.part` 喂 digest。
+- 只有校验失败才删除 `.part`；网络中断保留，下次继续。
+- 下载中发静默进度通知（渠道 `model_download`），点击直达 `DESTINATION_MODEL`。
+- 档位自动探测结果与手动覆盖分开存储（`tier_override`），UI 同时显示两者；
+  手动覆盖只影响推荐与展示，不改变已安装模型。
+
+## 29. P1 行为约定
+
+- **会话恢复**：冷启动只恢复为「暂停」状态（保留 activeMs），不自动继续计时，
+  避免把离线时间算进去。切换到另一首诗时先结算旧会话再开始新会话。
+- **深链**：`MainActivity` 读取 `destination` extra（`checkin` / `model` / `about`），
+  通知与 adb 验收共用；默认仍为检索页。
+- **每日一诗**：优先从诗库随机取首句并带出处；语料未展开或异常时回退内置名句。
+- **OriginOS**：只调用标准 `ACTION_APPLICATION_DETAILS_SETTINGS` /
+  `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`，失败显示手动步骤；
+  不猜厂商私有组件名（无真机验证的隐式 Intent 很容易静默失败）。
+- **作者筛选**：`list_authors` 是作者名前缀匹配，不是拼音前缀；UI 文案按实际行为写。
+- **AI 结果**：流式回调按目标 poemId 过滤，切诗后不再污染新页面；结束后自动滚到结果区。
+
+## 30. 字体子集化（P2 提前落地）
+
+**流程**：`motang-etl` 新增 `charset` bin，扫描 `data/Poetry` 与
+`app/src/main/{kotlin,res}`，输出唯一字符（排除 BOM 与控制字符），
+再由 `pyftsubset` 生成子集。
+
+**结果**：24.7 MB → 7.3 MB（请求 13,447 字符，字体覆盖 13,335；
+缺失 113 个全是 U+202A 与私用区，属于语料噪声，UI 字符无缺失）。
+release APK 141.7 → 133.9 MB。
+
+**约定**：
+- 完整字库放 `font-src/LXGWWenKai-Regular.ttf`（gitignored），子集写回 assets；
+- 改字体后自增 `WENKAI_ASSET_REV`，否则同 versionCode 的开发包不会重拷缓存字体；
+- `subset-font.ps1` 依赖 `pyftsubset`（fonttools），仅是开发者工具，不是 App 运行时依赖；
+- 语料/UI 文案新增生僻字时重新跑脚本，避免 tofu。
+
+---
+
+## 31. `.gitignore` 的 `data/` 必须写 `/data/`
+
+**事故**：原规则 `data/` 意图忽略根目录语料（`data/Poetry`），但 Git 会匹配任意层级
+的 `data` 目录，导致 Kotlin 包 `app/src/main/kotlin/io/github/xht252/motang/data/`
+整体被忽略。结果是 `SearchRepository` / `SettingsRepository` / `StudyDb` 等核心源文件
+从未进入提交，克隆仓库无法构建；新加的 `ModelRepository` / `MigrationRepository`
+同样被静默忽略。
+
+**修复**：改为 `/data/`（仅根目录）；`model/` 同样改为 `/model/`；保留
+`.kilo/skills/ui-ux-pro-max/data/` 的显式忽略。
+
+**纪律**：新增顶层忽略规则时用 `git check-ignore -v <path>` 验证不会误伤源码；
+提交前用 `git status --untracked-files=all` 检查未跟踪文件。
+
+---
+
+## 32. 思考链（CoT）展示：keepThink 贯通 JNI → Messenger → Compose
+
+**协议**：`MSG_GENERATE` 增加 `keep_think`；`LlmNative.generateStream` 增加 `Boolean`
+参数。默认 false 保持原有行为（system prompt 带 `/no_think`，ThinkFilter 过滤思考段）。
+
+**开启时**：
+- system prompt 去掉 `/no_think`，让支持思考的模型自行输出 `<think>…</think>`；
+- 跳过 ThinkFilter，`<think>` 段原样流给 UI；
+- native 末尾不再剥离思考块；UI 侧 `thinkingText/answerText` 拆成「折叠的思考过程」与答案。
+
+**UI**：对话页「显示思考」FilterChip；思考块默认收起，显示字数。
+思考占满 token 未闭合时，答案区提示「可关闭显示思考后重试」，避免空白。
+
+**验证**：模拟器（x86_64 debug）MiniCPM 产出 563 字思考段并折叠显示；
+Qwen3 思考闭合后的答案展示待真机确认。

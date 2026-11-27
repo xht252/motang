@@ -29,8 +29,11 @@ description: 当任务涉及 Baseline Profile、Macrobenchmark、R8、体积、1
 - **发布验收**：`powershell -File .kilo/scripts/verify-release.ps1`
   校验签名指纹、versionCode 递增、arm64-only、16KB（警告）。
   基线在 `docs/RELEASE-BASELINE.json`；发版前 `-UpdateBaseline` 仅在确认后使用。
-- **模型管理**：`assets/model_catalog.json` 数据驱动，下载后校验 SHA-256；
-  档位由 MemTotal + 首跑微基准决定，SOC_MODEL 仅记录/识别模拟器。
+- **模型管理**：`assets/model_catalog.json` 数据驱动，支持断点续传、SHA-256、
+  进度通知；档位由 MemTotal + 首跑微基准决定，SOC_MODEL 仅记录/识别模拟器。
+- **字体子集化**：`.kilo/scripts/subset-font.ps1` 用 Rust `charset` bin 提取
+  「语料 + UI 源码」字符集，再调 `pyftsubset`；24.7→7.3 MB，APK 141.7→133.9 MB。
+  完整字库放 `font-src/`（gitignored），改字体后自增 `WENKAI_ASSET_REV`。
 
 # 待补充（P1）
 

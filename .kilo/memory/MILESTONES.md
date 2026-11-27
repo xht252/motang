@@ -394,27 +394,45 @@ fn list_authors(meta_dir: String, prefix: String, limit: u32) -> Result<Vec<Stri
 | release 构建 | ✅ 通过 |
 | 链接期 strip | `libmotang_llm.so` 60.7 MB → 约 7 MB（AGP debugSymbolLevel 对本模块无效，改 `-s`） |
 | R8 full mode | ✅ `isMinifyEnabled/isShrinkResources` 打开，dex 收缩 |
-| **APK 体积** | 202.4 → **141.6 MB** |
+| **APK 体积** | 202.4 → 141.6 MB；字体子集化后 **133.9 MB** |
 | 16KB 对齐 | `libmotang_ffi.so` / `libmotang_llm.so` LOAD 均 `0x4000` |
 
-**体积构成**：语料 111.5 MB（75%）+ 字体 24.7 MB + dex≈15 MB + so≈16 MB。
+**体积构成（133.9 MB）**：语料 111.5 MB（83%）+ 字体 7.3 MB（子集，13,447 字符）
++ dex≈15 MB + so≈16 MB。
 
 **P0 已完成（2026-11-27）**
 
 | 项 | 结果 |
 |---|---|
 | 模型目录 | `assets/model_catalog.json` 数据驱动；Qwen2.5-1.5B-Q4_K_M / Qwen3-0.6B-Q8_0（URL + SHA-256 实测可用）/ MiniCPM5 legacy |
-| 档位探测 | MemTotal + 首跑微基准（SOC_MODEL 仅记录/识别模拟器，无机型白名单）；首次测量写回 DataStore |
-| 下载/删除/激活 | 边下边算 SHA-256，校验通过才落盘；`.part` 失败即清理；无模型时解析/问诗有明确提示 |
+| 档位探测 | MemTotal + 首跑微基准（SOC_MODEL 仅记录/识别模拟器，无机型白名单）；首次测量写回 DataStore；支持手动覆盖并显示自动探测依据 |
+| 下载/删除/激活 | 断点续传（Range）+ 边下边算 SHA-256，校验通过才落盘；进度通知可直达模型页；无模型时解析/问诗有明确提示 |
 | 导出/导入 | zip：`manifest.json`（format/dbVersion/app 版本/条目校验和）+ 会话/解析/偏好；导入先全量校验再 Room 事务恢复 |
 | 迁移排除项 | 模型文件不打包；`ongoing_*` 不迁移（避免重复计时） |
 | 发布验收 | `.kilo/scripts/verify-release.ps1` + `docs/RELEASE-BASELINE.json`：签名指纹、versionCode 递增、arm64-only、16KB（警告） |
 | 版本 | `versionCode 10001 / versionName 1.0.1`；证书 SHA-256 `81b9bd1a…7b52b3` 与基线一致 |
-| APK | **141.7 MB**（release，仅 arm64-v8a） |
+| APK | **133.9 MB**（release，仅 arm64-v8a） |
+| 字体子集化 | 24.7 → 7.3 MB；`subset-font.ps1` + Rust `charset` bin，覆盖语料与 UI 源码字符 |
+
+**P1 已完成（2026-11-27，模拟器烟测）**
+
+| 项 | 结果 |
+|---|---|
+| 作者筛选 / 命中高亮 | Rust `list_authors` 接入；标题/摘要按查询词高亮 |
+| 已背会管理 | 取消标记、删除单条会话 |
+| 会话恢复 | 启动恢复未结算会话（保留时长、保持暂停） |
+| 通知深链 | 通知点击直达打卡页（`-e destination checkin` 已验证） |
+| OriginOS 跳转 | 标准应用设置 / 电池优化入口 + 失败回退 |
+| 每日一诗 | 优先诗库随机取句并带出处 |
+| 关于与许可 | 数据/字体/llama.cpp/隐私/AI 声明页 |
+| 搜索历史 / 缓存清理 / AI 自动定位 | 已实现并在模拟器验证关键交互 |
+| 检索分页 | 修复未接线问题；实测 `page=2 added=20 shown=40/1179` |
+| 思考链展示 | 对话页「显示思考」开关；JNI keepThink + `<think>` 折叠渲染；模拟器实测 563 字思考段 |
 
 **未完成（P1/P2）**
+- arm64 真机 R8 release 运行期验证（本机模拟器 x86_64 装不上 arm64 release）
 - Baseline Profile、Macrobenchmark（冷启动/检索 P95/jank 实测）
 - 截图测试、开合连续性 Instrumented test
-- 思考链展示（对话页当前 `/no_think`）
-- 字体子集化（可再省约 15 MB）
-- 导入/导出与模型下载的真机实测（当前仅编译与逻辑校验）
+- 思考链展示（原生层仍过滤 think，需要开关 + 协议字段）
+- 导入/导出、模型下载续传、会话恢复的真机实测
+- 繁简查询、多音字兜底、缓存目录迁移、长文分析拆分
