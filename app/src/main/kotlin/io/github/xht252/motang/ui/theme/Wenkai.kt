@@ -13,6 +13,14 @@ import java.io.File
 const val WENKAI_ASSET = "fonts/LXGWWenKai-Regular.ttf"
 
 /**
+ * 字体资源版本。
+ *
+ * 字体被重新子集化但 versionCode 未变时（开发期常见），仅靠 versionCode 的
+ * 标记不会触发重拷。改字体文件时自增此值。
+ */
+private const val WENKAI_ASSET_REV = 2
+
+/**
  * 霞鹜文楷（OFL）。
  *
  * 字体文件 ~19MB，不入库（见 .gitignore）。放置到
@@ -34,10 +42,10 @@ private fun loadWenkai(context: Context): FontFamily? = runCatching {
     val marker = File(dir, ".version")
 
     // 不能用 openFd 取长度：assets 默认压缩，会抛 "probably compressed"（M1 实测）。
-    // 用 versionCode 做标记：升级后重拷一次，其余冷启动零拷贝。
+    // 用 versionCode + 字体资源版本做标记：升级或改字体后重拷一次，其余冷启动零拷贝。
     val version = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-    }.getOrDefault(0L).toString()
+    }.getOrDefault(0L).toString() + ":" + WENKAI_ASSET_REV
 
     if (!target.isFile || marker.takeIf { it.isFile }?.readText() != version) {
         context.assets.open(WENKAI_ASSET).use { input ->
