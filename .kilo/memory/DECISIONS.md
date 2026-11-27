@@ -340,3 +340,62 @@ Qwen3-0.6B 作为低内存兜底。备选（Gemma-3-1B / Llama-3.2-1B / R1-Disti
 
 **完整契约**见 `docs/M5-LLM-CONTRACT.md`（逐句解析数据结构、缓存键、Prompt v1、
 生命周期降级、验收指标）。
+
+---
+
+## 25. M6 模型管理：目录数据驱动 + 运行时档位探测
+
+**决策**：模型信息全部放 `app/src/main/assets/model_catalog.json`，
+代码只负责解析/下载/校验，不写死机型或模型白名单。当前目录：
+
+- `qwen2.5-1.5b-instruct-q4km`（T1 主用，1,117,320,736 B）
+- `qwen3-0.6b-q8`（低内存兜底，639,446,688 B）
+- `minicpm5-2b-q4km`（legacy，手动放置，不参与推荐）
+
+**Qwen3-0.6B 用 Q8_0 而非 Q4_K_M**：官方 GGUF 仓库只有 Q8_0；
+2026-11-27 用 HEAD 实测两个下载地址均返回 200，并记录了 HF LFS 的 SHA-256。
+
+**档位探测**：`MemTotal` 是硬门槛（≥7 GB Full / ≥4 GB Balanced / 否则 Lite），
+首跑浮点微基准只做降档；`Build.SOC_MODEL` 仅记录在设备信息里并用于识别模拟器，
+**不**参与白名单判断。测量结果写回 DataStore，后续启动不再重复跑。
+
+**下载策略**：HTTPS 直连 Hugging Face，边下边算 SHA-256，校验通过才 rename；
+失败/取消删除 `.part`。模型文件不参与备份。
+
+---
+
+## 26. M6 备份格式 v1 与事务性恢复
+
+**格式**：zip 内 `manifest.json` + `study_session.json` + `explanation.json` +
+`preferences.json`。manifest 记录 `format=motang-backup`、`dbVersion`
+（当前 3）、app versionCode/Name、每个条目的数量与 SHA-256。
+
+**导入顺序**：读 zip → 校验格式/版本/每个条目 SHA-256 → 解析 JSON →
+`Room.withTransaction { 清两张表 → 批量插入 }` → 恢复 DataStore。
+任何校验失败都在写库之前返回，避免半套数据。
+
+**排除项**：
+- 模型文件（体积大，可从目录重建）；
+- `ongoing_*` 偏好（进程被杀后的待结算会话，跨设备恢复会重复计时）。
+
+**版本策略**：`dbVersion != MotangDatabase.SCHEMA_VERSION` 直接拒绝。
+改 Room schema 时必须同时提升 `SCHEMA_VERSION` 并在此处登记。
+
+---
+
+## 27. M6 发布验收：签名基线 + versionCode 递增
+
+**决策**：新增 `.kilo/scripts/verify-release.ps1`，以
+`docs/RELEASE-BASELINE.json` 为上一版基线，校验：
+
+1. `apksigner verify` 通过，证书 SHA-256 与基线一致；
+2. `versionCode` 严格大于基线（`-AllowSameVersion` 只用于复验同一构建）；
+3. release 仅 `arm64-v8a`；
+4. 16KB 对齐只告警不阻断（`check-16k-pagesize.ps1 -WarnOnly`）。
+
+**基线**：上一版 `10000 / 1.0.0`，证书 SHA-256
+`81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3`。
+M6 提升到 `10001 / 1.0.1`，脚本实测全部 PASS。
+
+**理由**：自签直装最致命的失败是「换签名 → 无法覆盖安装 → 用户卸载 → Room 数据丢失」，
+版本不递增则系统直接拒绝覆盖。两项都必须在分发前自动检查，不能靠记忆。

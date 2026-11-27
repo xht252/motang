@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -41,6 +44,7 @@ fun SettingsPane(
     onFontScaleChange: (FontScale) -> Unit,
     reminder: io.github.xht252.motang.data.ReminderSettings,
     onReminderChange: (io.github.xht252.motang.data.ReminderSettings) -> Unit,
+    onOpenModelManager: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalInkTokens.current
@@ -50,6 +54,7 @@ fun SettingsPane(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -175,6 +180,26 @@ fun SettingsPane(
 
         HorizontalDivider(color = tokens.hairline)
 
+        // ---------------- 端侧模型（M6） ----------------
+        Text(
+            text = "端侧模型",
+            style = MaterialTheme.typography.titleMedium,
+            color = tokens.ink,
+        )
+        Text(
+            text = "解析与问诗使用当前激活的本地模型；可在这里下载、切换或删除。",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.pencil,
+        )
+        OutlinedButton(onClick = onOpenModelManager) { Text("模型管理") }
+
+        HorizontalDivider(color = tokens.hairline)
+
+        // ---------------- 数据迁移（M6） ----------------
+        DataTransferSection()
+
+        HorizontalDivider(color = tokens.hairline)
+
         Text(
             text = "预览",
             style = MaterialTheme.typography.labelMedium,
@@ -222,6 +247,7 @@ private fun SettingsPanePreview() {
                 onFontScaleChange = {},
                 reminder = io.github.xht252.motang.data.ReminderSettings(),
                 onReminderChange = {},
+                onOpenModelManager = {},
             )
         }
     }

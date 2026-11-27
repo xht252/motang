@@ -23,16 +23,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.xht252.motang.MotangApplication
 import io.github.xht252.motang.data.FontScale
 import io.github.xht252.motang.ui.search.PoemDetailPane
 import io.github.xht252.motang.ui.search.SearchPane
+import io.github.xht252.motang.ui.settings.ModelManagerPane
+import io.github.xht252.motang.ui.settings.ModelManagerViewModel
 import io.github.xht252.motang.ui.settings.SettingsPane
 import io.github.xht252.motang.ui.search.SearchUiState
 import io.github.xht252.motang.ui.theme.LocalInkTokens
@@ -43,9 +49,22 @@ enum class Destination(val label: String) {
     CheckIn("打卡"),
     Stats("统计"),
     Chat("问诗"),
-        Mastered("已背会"),
+    Mastered("已背会"),
     Settings("设置"),
+
+    /** 从设置进入的子页，不占顶层导航位。 */
+    Model("模型管理"),
 }
+
+/** 顶层导航只列这些；Model 是设置内的二级页面。 */
+private val navigationDestinations = listOf(
+    Destination.Search,
+    Destination.CheckIn,
+    Destination.Stats,
+    Destination.Chat,
+    Destination.Mastered,
+    Destination.Settings,
+)
 
 /** 宽度分级（只依赖窗口尺寸，不依赖折叠状态/机型）。 */
 enum class WidthClass { Compact, Medium, Expanded }
@@ -101,9 +120,15 @@ fun MotangScaffold(
     NavigationSuiteScaffold(
         modifier = modifier.fillMaxSize(),
         navigationSuiteItems = {
-            Destination.entries.forEach { entry ->
+            // 子页仍高亮其入口（设置），避免导航栏没有选中项。
+            val highlighted = if (destination == Destination.Model) {
+                Destination.Settings
+            } else {
+                destination
+            }
+            navigationDestinations.forEach { entry ->
                 item(
-                    selected = destination == entry,
+                    selected = highlighted == entry,
                     onClick = { destination = entry },
                     icon = {
                         Icon(
@@ -112,8 +137,9 @@ fun MotangScaffold(
                                 Destination.CheckIn -> Icons.Filled.DateRange
                                 Destination.Stats -> Icons.Filled.List
                                 Destination.Chat -> Icons.Filled.Send
-                                    Destination.Mastered -> Icons.Filled.Star
+                                Destination.Mastered -> Icons.Filled.Star
                                 Destination.Settings -> Icons.Filled.Settings
+                                Destination.Model -> Icons.Filled.Settings
                             },
                             contentDescription = entry.label,
                         )
@@ -166,6 +192,10 @@ fun MotangScaffold(
                         onFontScaleChange = onFontScaleChange,
                         reminder = reminder,
                         onReminderChange = onReminderChange,
+                        onOpenModelManager = { destination = Destination.Model },
+                    )
+                    Destination.Model -> ModelManagerDestination(
+                        onBack = { destination = Destination.Settings },
                     )
                 }
             }
@@ -259,6 +289,27 @@ private fun SearchDestination(
             }
         }
     }
+}
+
+@Composable
+private fun ModelManagerDestination(onBack: () -> Unit) {
+    val app = LocalContext.current.applicationContext as? MotangApplication
+    if (app == null) {
+        PlaceholderPane("模型管理", "预览模式：无应用上下文")
+        return
+    }
+    val viewModel: ModelManagerViewModel =
+        viewModel(factory = ModelManagerViewModel.factory(app))
+    val state by viewModel.state.collectAsState()
+    ModelManagerPane(
+        ui = state,
+        onRefresh = { viewModel.refresh() },
+        onDownload = viewModel::download,
+        onActivate = viewModel::activate,
+        onDelete = viewModel::delete,
+        onClearMessage = viewModel::clearMessage,
+        onBack = onBack,
+    )
 }
 
 @Composable

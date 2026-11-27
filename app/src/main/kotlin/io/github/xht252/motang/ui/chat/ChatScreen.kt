@@ -29,6 +29,12 @@ fun ChatScreen(
     fun send() {
         val question = input.trim()
         if (question.isEmpty() || busy) return
+        if (modelPath.isBlank()) {
+            messages = messages + ChatMessage(question, fromUser = true) +
+                ChatMessage("尚未安装端侧模型，请到「设置 → 模型管理」下载。", fromUser = false)
+            input = ""
+            return
+        }
         input = ""
         busy = true
         messages = messages + ChatMessage(question, fromUser = true) + ChatMessage("", fromUser = false)

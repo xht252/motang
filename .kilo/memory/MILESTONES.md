@@ -11,8 +11,8 @@
 | M2 自适应 UI | **进行中（UI 骨架已落地，待字体/截图测试）** | 见下 |
 | M3 提醒 | **已完成（通知/重启已实测）** | 见 M3 小节 |
 | M4 统计 | **已完成** | 背单词式打卡/已背会/统计/PDF |
-| M5 端侧 LLM | **进行中（原生库已交叉编译）** | 见 M5 小节 |
-| M6 性能发布 | 未开始 | |
+| M5 端侧 LLM | **已完成（解析/对话/模型管理）** | 见 M5/M6 小节 |
+| M6 性能发布 | **进行中（P0 已完成，P1 待做）** | 见 M6 小节 |
 
 ## M0 交付物
 
@@ -399,13 +399,22 @@ fn list_authors(meta_dir: String, prefix: String, limit: u32) -> Result<Vec<Stri
 
 **体积构成**：语料 111.5 MB（75%）+ 字体 24.7 MB + dex≈15 MB + so≈16 MB。
 
-**未完成（P0）**
-- 导出/导入迁移（Room + DataStore → zip + manifest + 校验和）
-- 模型管理页（下载/删除/档位选择）
-- 签名指纹核对、versionCode 递增校验
+**P0 已完成（2026-11-27）**
+
+| 项 | 结果 |
+|---|---|
+| 模型目录 | `assets/model_catalog.json` 数据驱动；Qwen2.5-1.5B-Q4_K_M / Qwen3-0.6B-Q8_0（URL + SHA-256 实测可用）/ MiniCPM5 legacy |
+| 档位探测 | MemTotal + 首跑微基准（SOC_MODEL 仅记录/识别模拟器，无机型白名单）；首次测量写回 DataStore |
+| 下载/删除/激活 | 边下边算 SHA-256，校验通过才落盘；`.part` 失败即清理；无模型时解析/问诗有明确提示 |
+| 导出/导入 | zip：`manifest.json`（format/dbVersion/app 版本/条目校验和）+ 会话/解析/偏好；导入先全量校验再 Room 事务恢复 |
+| 迁移排除项 | 模型文件不打包；`ongoing_*` 不迁移（避免重复计时） |
+| 发布验收 | `.kilo/scripts/verify-release.ps1` + `docs/RELEASE-BASELINE.json`：签名指纹、versionCode 递增、arm64-only、16KB（警告） |
+| 版本 | `versionCode 10001 / versionName 1.0.1`；证书 SHA-256 `81b9bd1a…7b52b3` 与基线一致 |
+| APK | **141.7 MB**（release，仅 arm64-v8a） |
 
 **未完成（P1/P2）**
 - Baseline Profile、Macrobenchmark（冷启动/检索 P95/jank 实测）
 - 截图测试、开合连续性 Instrumented test
 - 思考链展示（对话页当前 `/no_think`）
 - 字体子集化（可再省约 15 MB）
+- 导入/导出与模型下载的真机实测（当前仅编译与逻辑校验）

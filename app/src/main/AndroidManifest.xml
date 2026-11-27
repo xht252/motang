@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- M6：模型管理页从 Hugging Face 下载 GGUF（HTTPS）。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!--
       自适应硬规则（见 .kilo/rules/project.md）：
       - resizeableActivity=true

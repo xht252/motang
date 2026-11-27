@@ -19,6 +19,20 @@ description: 当任务涉及 Baseline Profile、Macrobenchmark、R8、体积、1
 - 换机迁移：Room 全表 + DataStore → zip（含 `manifest.json`：schema 版本 + app 版本 + 校验和），
   SAF 写入；导入做版本校验与事务性恢复。模型文件不打包。
 
-# 待补充（M6 开工前）
+# M6 已落地
 
-R8 full mode 与 JNA/uniffi 兼容验证、Baseline Profile 生成流程、导出格式版本号策略。
+- **R8 full mode**：`isMinifyEnabled/isShrinkResources = true`；JNA/uniffi keep 规则见
+  `app/proguard-rules.pro`，release 构建与 16KB 校验均通过。
+- **导出格式 v1**：zip（`manifest.json` + Room 两张表 + 可迁移 DataStore 偏好），
+  条目带 SHA-256；`dbVersion` 必须等于 `MotangDatabase.SCHEMA_VERSION`（当前 3）。
+  模型文件与 `ongoing_*` 不迁移。
+- **发布验收**：`powershell -File .kilo/scripts/verify-release.ps1`
+  校验签名指纹、versionCode 递增、arm64-only、16KB（警告）。
+  基线在 `docs/RELEASE-BASELINE.json`；发版前 `-UpdateBaseline` 仅在确认后使用。
+- **模型管理**：`assets/model_catalog.json` 数据驱动，下载后校验 SHA-256；
+  档位由 MemTotal + 首跑微基准决定，SOC_MODEL 仅记录/识别模拟器。
+
+# 待补充（P1）
+
+Baseline Profile 生成流程、Macrobenchmark（冷启动/检索 P95/jank）、
+截图与开合连续性 Instrumented test。

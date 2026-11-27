@@ -99,7 +99,6 @@ private fun RecitingBlock(state: DailyState, actions: DailyActions) {
     val tokens = LocalInkTokens.current
     val poem = state.poem ?: return
 
-    Column(modifier = Modifier.fillMaxWidth()) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -131,11 +130,6 @@ private fun RecitingBlock(state: DailyState, actions: DailyActions) {
 
         Button(onClick = actions::finishReciting, modifier = Modifier.fillMaxWidth()) {
             Text("我背完了，看解析")
-
-        Button(onClick = actions::finishReciting, modifier = Modifier.fillMaxWidth()) {
-            Text("我背完了，看解析")
-        }
-    }
         }
     }
 }

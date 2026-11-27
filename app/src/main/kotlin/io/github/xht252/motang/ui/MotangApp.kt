@@ -94,23 +94,38 @@ fun MotangApp(initialQuery: String? = null) {
     val explanations = remember(application) {
         io.github.xht252.motang.data.ExplanationRepository(context)
     }
-    val modelPath = remember(context) {
-        java.io.File(context.getExternalFilesDir("models"), "MiniCPM5-2B-Q4_K_M.gguf").absolutePath
+    // M6：激活模型由设置里的 model_id 决定，未设置时回退到任一已安装模型。
+    val modelRepository = remember(application) {
+        io.github.xht252.motang.data.ModelRepository(context)
+    }
+    val selectedModelId by application.settings.modelId.collectAsState(initial = null)
+    val modelPath by produceState(initialValue = "", selectedModelId) {
+        value = modelRepository.resolveActivePath(selectedModelId) ?: ""
+    }
+    // 缓存键随模型文件变化：换模型自动失效，避免读到上一个模型的解析。
+    val activeModelId = remember(modelPath) {
+        modelPath.substringAfterLast('/').removeSuffix(".gguf").ifBlank { MODEL_ID }
     }
     val (daily, dailyActions) = io.github.xht252.motang.ui.checkin.rememberDailyStudy(
         search = application.repository,
         study = study,
         onCheckIn = { application.settings.checkInToday() },
         explainLines = { title, author, poemLines ->
-            val key = "daily|$title|$author"
-            val cached = explanations.get(key, PROMPT_VER, MODEL_ID)
-            if (cached != null) {
-                parseLineBlocks(cached, poemLines.size)
+            if (modelPath.isBlank()) {
+                poemLines.map { "未安装端侧模型，请到「设置 → 模型管理」下载。" }
             } else {
-                llmClient.loadModel(modelPath, 6, 2048)
-                val text = llmClient.generate(buildLinePrompt(title, author, poemLines), 640, 0.3f)
-                if (text.isNotBlank()) explanations.put(key, PROMPT_VER, MODEL_ID, text)
-                parseLineBlocks(text, poemLines.size)
+                val key = "daily|$title|$author"
+                val cached = explanations.get(key, PROMPT_VER, activeModelId)
+                if (cached != null) {
+                    parseLineBlocks(cached, poemLines.size)
+                } else {
+                    llmClient.loadModel(modelPath, 6, 2048)
+                    val text = llmClient.generate(buildLinePrompt(title, author, poemLines), 640, 0.3f)
+                    if (text.isNotBlank()) {
+                        explanations.put(key, PROMPT_VER, activeModelId, text)
+                    }
+                    parseLineBlocks(text, poemLines.size)
+                }
             }
         },
     )
@@ -256,10 +271,14 @@ fun MotangApp(initialQuery: String? = null) {
                 val sel = state.selected
                 if (sel != null && !aiBusy) {
                     scope.launch {
+                        if (modelPath.isBlank()) {
+                            aiText = "尚未安装端侧模型，请到「设置 → 模型管理」下载后再试。"
+                            return@launch
+                        }
                         aiBusy = true
                         aiText = ""
                         // 1) 先查缓存：命中即 0 等待返回。
-                        val cached = explanations.get(sel.poemId, PROMPT_VER, MODEL_ID)
+                        val cached = explanations.get(sel.poemId, PROMPT_VER, activeModelId)
                         if (cached != null) {
                             aiText = cached
                             aiBusy = false
@@ -283,7 +302,7 @@ fun MotangApp(initialQuery: String? = null) {
                             }.getOrElse { "生成失败：${it.message}" }
                             // 2) 成功后写缓存，二次进入零等待。
                             if (generated.isNotBlank() && !generated.startsWith("生成失败")) {
-                                explanations.put(sel.poemId, PROMPT_VER, MODEL_ID, generated)
+                                explanations.put(sel.poemId, PROMPT_VER, activeModelId, generated)
                             }
                             generated
                         }

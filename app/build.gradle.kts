@@ -218,8 +218,9 @@ android {
         applicationId = "io.github.xht252.motang"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10000
-        versionName = "1.0.0"
+        // 自签直装：versionCode 必须逐版递增，否则无法覆盖安装。
+        versionCode = 10001
+        versionName = "1.0.1"
     }
 
     // 自签直装：M0 起固定 release 签名，保证后续版本可覆盖安装。

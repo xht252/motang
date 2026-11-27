@@ -19,6 +19,7 @@
 | 语料下载 | `.kilo/scripts/fetch-corpus.ps1` |
 | 依赖配对实测 | `.kilo/memory/M1-DEPENDENCY-SPIKE.md` |
 | 16KB 对齐校验 | `.kilo/scripts/check-16k-pagesize.ps1` |
+| release 验收（签名/版本/ABI） | `.kilo/scripts/verify-release.ps1` |
 
 ## 首次构建
 
@@ -50,11 +51,12 @@ core-rs/                 Rust workspace
 .kilo/                   rules / skills / agent / memory / scripts
 ```
 
-## 已知事实（2026-11-25 实测）
+## 已知事实（2026-11-27，M6 实测）
 
-- M0 已验收通过：`cargo test` / `assembleDebug` / `assembleRelease` / 16KB 对齐 / 模拟器 `ping()` 全部 PASS。
-- release APK 8.47 MB，仅 arm64-v8a。
+- M0–M4 已验收；M5 解析/对话已落地；M6 P0（模型管理 / 数据迁移 / 发布验收）已完成。
+- release APK **141.7 MB**（`versionCode 10001 / versionName 1.0.1`），仅 arm64-v8a。
+- release 签名已固定：证书 SHA-256 `81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3`；
+  基线见 `docs/RELEASE-BASELINE.json`。**换签名会导致无法覆盖安装并丢数据**（DECISIONS 第 9/27 条）。
 - 本机 toolchain 不在 PATH（Rust 在 `%USERPROFILE%\.cargo\bin`，adb 在 `\platform-tools`，JDK 在 `D:\jdk21`）。
   **Gradle 任务与脚本必须用绝对路径**，见 .kilo/memory/BUILD-TROUBLESHOOTING.md 第 2 条。
 - .ps1 必须 UTF-8 **with BOM**（PS 5.1 否则按 GBK 解码，中文注释会把脚本解析坏）。
-- 当前 keystore 是 M0 验证用临时密钥，正式使用前需重新生成并永不再换（DECISIONS 第 9 条）。
