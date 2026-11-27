@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.github.xht252.motang.MainActivity
+import io.github.xht252.motang.R
 
 /**
  * 模型下载进度通知。
@@ -25,7 +26,7 @@ object ModelDownloadNotifier {
 
     fun progress(context: Context, name: String, downloaded: Long, total: Long) {
         val builder = base(context, name)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("正在下载模型")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -42,7 +43,7 @@ object ModelDownloadNotifier {
 
     fun done(context: Context, name: String) {
         val notification = base(context, name)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("模型下载完成")
             .setContentText("$name 已安装")
             .setOngoing(false)
@@ -53,7 +54,7 @@ object ModelDownloadNotifier {
 
     fun failed(context: Context, name: String, reason: String) {
         val notification = base(context, name)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("模型下载失败")
             .setContentText("$name：$reason")
             .setStyle(NotificationCompat.BigTextStyle().bigText("$name：$reason"))

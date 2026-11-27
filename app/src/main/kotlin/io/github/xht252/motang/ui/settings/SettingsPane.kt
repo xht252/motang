@@ -11,6 +11,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -18,11 +27,15 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,11 +45,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.github.xht252.motang.MotangApplication
 import io.github.xht252.motang.data.ExplanationRepository
 import io.github.xht252.motang.data.FontScale
+import io.github.xht252.motang.data.ReminderSettings
+import io.github.xht252.motang.reminder.ReminderNotifier
+import io.github.xht252.motang.reminder.ReminderScheduler
 import io.github.xht252.motang.ui.theme.LocalInkTokens
 import io.github.xht252.motang.ui.theme.MotangTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -62,13 +83,14 @@ fun SettingsPane(
     // 仅在 vivo 设备展示 OriginOS 白名单引导（Build.MANUFACTURER 只用于展示文案，不参与布局）。
     val isVivo = android.os.Build.MANUFACTURER.equals("vivo", ignoreCase = true)
     var jumpFailed by remember { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = "设置",
@@ -165,19 +187,30 @@ fun SettingsPane(
                 color = tokens.ink,
                 modifier = Modifier.weight(1f),
             )
-            // 用步进按钮而不是实验性 TimePicker：避免 experimental API 与弹窗焦点问题。
-            Text(
-                text = "%02d:%02d".format(reminder.hour, reminder.minute),
-                style = MaterialTheme.typography.titleMedium,
-                color = tokens.ink,
-            )
-            TextButton(onClick = {
-                onReminderChange(reminder.copy(hour = (reminder.hour + 23) % 24))
-            }) { Text("−") }
-            TextButton(onClick = {
-                onReminderChange(reminder.copy(hour = (reminder.hour + 1) % 24))
-            }) { Text("+") }
+            // 自由选择时间，不用 ± 逐小时点按。
+            TextButton(onClick = { showTimePicker = true }) {
+                Text(
+                    text = "%02d:%02d".format(reminder.hour, reminder.minute),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.seal,
+                )
+                Text("  修改", style = MaterialTheme.typography.labelMedium, color = tokens.pencil)
+            }
         }
+
+        if (showTimePicker) {
+            ReminderTimeDialog(
+                initialHour = reminder.hour,
+                initialMinute = reminder.minute,
+                onConfirm = { hour, minute ->
+                    showTimePicker = false
+                    onReminderChange(reminder.copy(hour = hour, minute = minute))
+                },
+                onDismiss = { showTimePicker = false },
+            )
+        }
+
+        ReminderStatusBlock(reminder)
 
         if (isVivo) {
             Text(
@@ -288,6 +321,162 @@ fun SettingsPane(
             color = tokens.pencil,
         )
     }
+}
+
+@Composable
+private fun ReminderStatusBlock(reminder: ReminderSettings) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    val notificationsEnabled = remember(tick) {
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    val channelBlocked = remember(tick) {
+        context.getSystemService(android.app.NotificationManager::class.java)
+            ?.getNotificationChannel(ReminderNotifier.CHANNEL_ID)
+            ?.importance == android.app.NotificationManager.IMPORTANCE_NONE
+    }
+    val usable = notificationsEnabled && !channelBlocked
+    val exactAllowed = remember(tick) { ReminderScheduler.canScheduleExact(context) }
+    val nextAt = remember(reminder.hour, reminder.minute, tick) {
+        ReminderScheduler.nextTriggerMillis(reminder.hour, reminder.minute)
+    }
+    val formatter = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { tick++ }
+    val tokens = LocalInkTokens.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text("提醒状态", style = MaterialTheme.typography.labelMedium, color = tokens.pencil)
+        Text(
+            "通知权限：${if (usable) "已开启" else "未开启/被关闭"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (usable) tokens.seal else MaterialTheme.colorScheme.error,
+        )
+        Text(
+            "精确闹钟：${if (exactAllowed) "已授权" else "降级 WorkManager（可能延后）"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (exactAllowed) tokens.pencil else MaterialTheme.colorScheme.error,
+        )
+        Text(
+            "下次提醒：${formatter.format(Date(nextAt))}",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.pencil,
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    if (!usable &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        openNotificationSettings(context)
+                    }
+                },
+            ) { Text(if (usable) "通知设置" else "开启通知") }
+
+            if (!exactAllowed) {
+                OutlinedButton(onClick = { openExactAlarmSettings(context) }) {
+                    Text("允许精确提醒")
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                            message = "系统通知已关闭：请先点「开启通知」"
+                        } else {
+                            runCatching { ReminderNotifier.notifyDaily(context) }
+                                .onSuccess {
+                                    message = "测试提醒已发送；若没看到请检查通知渠道/免打扰"
+                                }
+                                .onFailure { message = it.message ?: "发送失败" }
+                            tick++
+                        }
+                    }
+                },
+            ) { Text("发送测试提醒") }
+        }
+
+        message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = tokens.seal)
+        }
+    }
+}
+
+private fun openNotificationSettings(context: android.content.Context) {
+    val hasChannel = context.getSystemService(android.app.NotificationManager::class.java)
+        ?.getNotificationChannel(ReminderNotifier.CHANNEL_ID) != null
+    val intent = if (hasChannel) {
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            putExtra(Settings.EXTRA_CHANNEL_ID, ReminderNotifier.CHANNEL_ID)
+        }
+    } else {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+    }
+    runCatching {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+private fun openExactAlarmSettings(context: android.content.Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val request = Intent(
+        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+        Uri.parse("package:${context.packageName}"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(request) }.onFailure {
+        // 未声明 SCHEDULE_EXACT_ALARM（33+ 用 USE_EXACT_ALARM）时回退应用详情。
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReminderTimeDialog(
+    initialHour: Int,
+    initialMinute: Int,
+    onConfirm: (hour: Int, minute: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state = rememberTimePickerState(
+        initialHour = initialHour,
+        initialMinute = initialMinute,
+        is24Hour = true,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择提醒时间") },
+        text = { TimePicker(state = state) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(state.hour, state.minute) }) { Text("确定") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

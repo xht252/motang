@@ -77,7 +77,13 @@ object ReminderScheduler {
             Log.i(TAG, "未获精确闹钟授权，降级 WorkManager")
         }
 
-        scheduleWorkManager(context)
+        scheduleWorkManager(context, hour, minute)
+    }
+
+    /** 供设置页展示：当前是否允许精确闹钟。 */
+    fun canScheduleExact(context: Context): Boolean {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false
+        return canScheduleExact(alarmManager)
     }
 
     fun cancel(context: Context) {
@@ -113,12 +119,15 @@ object ReminderScheduler {
         )
     }
 
-    private fun scheduleWorkManager(context: Context) {
+    private fun scheduleWorkManager(context: Context, hour: Int, minute: Int) {
+        // 关键：初始延迟必须对齐用户选择的时间，不能固定 1 小时。
+        val delayMs = (nextTriggerMillis(hour, minute) - System.currentTimeMillis()).coerceAtLeast(0)
         val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
-            .setInitialDelay(1, TimeUnit.HOURS)
+            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
             .build()
         WorkManager.getInstance(context)
             .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        Log.i(TAG, "WorkManager 降级已安排，首次延迟 ${delayMs / 1000} 秒")
     }
 
     const val ACTION_REMIND = "io.github.xht252.motang.action.REMIND"
@@ -137,6 +146,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : Worker(contex
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ReminderScheduler.ACTION_REMIND) return
+        Log.i("MotangReminder", "闹钟触发")
 
         // 链式注册次日，避免只响一次；先同步注册，不受取诗耗时影响。
         val settings = runBlocking {
@@ -180,8 +190,9 @@ class ReminderBootReceiver : BroadcastReceiver() {
 /** 通知渠道与内容。 */
 object ReminderNotifier {
 
-    // v2：老渠道一旦创建，importance/声音由系统记住，改代码不生效，必须换 ID。
-    private const val CHANNEL_ID = "daily_reminder_v2"
+    // v3：老渠道一旦创建，importance/声音由系统记住，改代码不生效，必须换 ID。
+    // HIGH 用于让提醒在锁屏/通知栏可见（渠道本身关闭声音与震动）。
+    const val CHANNEL_ID = "daily_reminder_v3"
     private const val NOTIFICATION_ID = 4201
 
     /** 名句池：通知栏只放短句，避免在 Receiver 里做检索 IO。 */
@@ -223,18 +234,23 @@ object ReminderNotifier {
         val (quote, source) = pickQuote(context)
         val bigText = if (source != null) "$quote\n—— $source" else quote
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_edit)
-            .setContentTitle("今日一诗")
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("该背诗了 · 今日一诗")
             .setContentText(quote)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setContentIntent(contentPending)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            // 双保险：即使渠道被用户改过，也强制静默（不发声、不震动）。
-            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            // 渠道本身无声音/震动；不调用 setSilent，避免部分 ROM 把通知降级成静默不弹。
+            .setSound(null)
+            .setVibrate(null)
+            .setDefaults(0)
             .build()
 
         manager.notify(NOTIFICATION_ID, notification)
+        Log.i("MotangReminder", "通知已发送 id=$NOTIFICATION_ID quote=${quote.take(12)}")
     }
 
     /**
@@ -263,13 +279,14 @@ object ReminderNotifier {
         val channel = NotificationChannel(
             CHANNEL_ID,
             "每日提醒",
-            // LOW：只出通知栏消息，不发声、不震动（用户要求「不要像闹钟那样响」）。
-            NotificationManager.IMPORTANCE_LOW,
+            // HIGH：允许锁屏/横幅可见；声音与震动在下面关闭（不要像闹钟那样响）。
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "每天提醒背诵一首唐诗（静默通知）"
+            description = "每天提醒背诵一首唐诗（可见但不发声）"
             setSound(null, null)
             enableVibration(false)
-            enableLights(false)
+            enableLights(true)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
         manager.createNotificationChannel(channel)
     }
