@@ -1,8 +1,8 @@
-{
-  "versionCode": 10000,
-  "versionName": "1.0.0",
-  "certSha256": "81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3",
-  "apkSha256": "b7c8242130f4d4b465ecb2a0d485ca88a93d4ff45b4bd6fc1fa7350f9c43b33a",
-  "updatedAt": "2026-11-27",
-  "updatedBy": "M6 启动：登记上一版（M0–M5 验收包）；M6 起 versionCode 必须大于该值"
+﻿{
+    "versionCode":  10005,
+    "versionName":  "1.0.5",
+    "certSha256":  "81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3",
+    "apkSha256":  "ae34645b9197273a48d970524bd57914e54aa0e9b048615a3cb8e3d03f1ee6ce",
+    "updatedAt":  "2026-11-27",
+    "updatedBy":  "verify-release.ps1"
 }

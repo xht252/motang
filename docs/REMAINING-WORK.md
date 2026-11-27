@@ -16,7 +16,7 @@
 | 项 | 结果 |
 |---|---|
 | 导出 / 导入迁移 | zip（`manifest.json` + Room 两表 + 可迁移 DataStore 偏好），条目 SHA-256；导入先校验再 Room 事务恢复；不含模型与 `ongoing_*` |
-| 模型管理页 | 目录驱动、下载/断点续传、SHA-256、进度通知、删除/切换 |
+| 模型管理页 | ModelScope 国内源 14 个 GGUF；下载/断点续传、SHA-256、进度通知、删除/切换；下载完成自动启用 |
 | 档位探测 | MemTotal + 首跑微基准；SOC_MODEL 仅记录/识别模拟器；支持手动覆盖并显示依据 |
 | 签名 / versionCode | `verify-release.ps1` + `docs/RELEASE-BASELINE.json`；证书指纹、递增、arm64-only、16KB |
 | 作者筛选 UI | Rust `list_authors` 接入；按作者名前缀筛选（非拼音前缀） |
@@ -31,9 +31,16 @@
 | AI 缓存清理 | 设置页按钮；换 Prompt/模型也会自动失效 |
 | AI 结果定位 | 生成结束后自动滚到结果区；切换诗文不再串用上一首结果 |
 | 检索分页 | 已接线 `loadMore`；模拟器实测 `page=2 added=20 shown=40/1179` |
-| 字体子集化 | 24.7 MB → 7.3 MB；release APK 141.7 → **133.9 MB**（唯一字符 13,447） |
+| 字体子集化 | 24.7 MB → 7.3 MB；release APK 141.7 → **134.0 MB**（唯一字符 13,447） |
 | 思考链（CoT）展示 | 对话页可开关「显示思考」；`<think>` 段折叠显示，答案单独渲染；JNI 增加 keepThink |
-| 可安装产物 | `dist/motang-1.0.1-10001-arm64-v8a-release.apk`（手机）+ debug universal（模拟器） |
+| 可安装产物 | `dist/motang-1.0.5-10005-arm64-v8a-release.apk`（手机）+ debug universal（模拟器） |
+| 提醒可靠性 | 通知渠道 v3（HIGH、无声/无震动、锁屏可见）；设置页显示权限/精确闹钟/下次时间，可发测试提醒；WorkManager 降级对齐用户时间 |
+| 应用图标 | 自适应矢量图标（墨底/弯月/诗行/印章）+ 单色通知图标；AI 出图提示词见 `docs/APP-ICON-PROMPT.md` |
+| 提醒时间 | Material3 TimePicker，自由选择时/分（24h） |
+| 逐句解析 | 抽诗即预生成 + 逐句 few-shot 短请求；模拟器 0.5B 约 4.5 秒/句，背完即可见；支持「先完成打卡」 |
+| 对话历史 | ViewModel + `chat_history.json` 持久化；多会话选择、切 tab/重启不丢 |
+| 打卡统计 | 学习完成 `statsVersion++`；activeMs 从抽诗起算，统计/已背会即时刷新 |
+| 页面密度 | 打卡摘要卡/流程胶囊/诗文卡片；边距 12/8、间距 8；宽屏居中 |
 
 ---
 
@@ -68,7 +75,7 @@
 | **Tabletop / Book 悬停布局** | 代码已实现 | 折叠真机；模拟器不一定产生 HALF_OPENED |
 | **OriginOS 提醒到达率** | 模拟器已验证静默通知/重启重注册 | vivo 真机完成白名单后，锁屏/后台/清任务三场景 < 1 min |
 | **打卡逐句解析的分块解析** | 正则已编译，模拟器热约束下未跑完 | 空闲设备确认 `note` 回填；为空则改 JSON 数组输出 |
-| **模型下载 / 断点续传** | 代码与 SHA-256 校验完成，未真机拉取 1 GB | 真机切网/杀进程后续传，确认最终哈希一致 |
+| **模型下载 / 断点续传** | 模拟器已实测 0.5B：225 MB 时杀进程，重启后从 `.part` 续传到完成，SHA-256 通过并自动切换运行 | 真机验证大文件（1–5 GB）与弱网切换 |
 | **导出 / 导入** | 编译与格式校验完成；模拟器无实际数据可导 | 真机导出→卸载→重装→导入，核对会话/统计/设置 |
 | **会话恢复** | 代码完成；模拟器无未结算会话样本 | 真机计时中杀进程，重启确认 paused 恢复 |
 | **作者筛选** | 对话已开、列表能出；未输入中文前缀实测 | 真机输入「李」确认候选与检索 |
@@ -83,7 +90,7 @@
 
 | 缺陷 | 原因 | 缓解 |
 |---|---|---|
-| **AI 解析质量偏弱** | MiniCPM5-2B 古文语义上限；「注释/意境」易套话 | 加 few-shot；或换更大模型（≤2B 约束下暂无更好选择） |
+| **低端机解析质量有限** | 0.5B 只能给出短句意，难做深层意象分析 | 已改为逐句 few-shot；8 GB+ 设备切换 Qwen3-4B / MiniCPM3-4B |
 | **长文被截断** | 生成上限 640 tokens；模拟器 ~8 tok/s | 拆成两次调用（前 5 节 / 后 4 节） |
 | **首次启动建索引约 2 分钟** | 85 万首建索引（模拟器） | 真机应更快；考虑预建索引随 assets 分发 |
 | **push 未完成** | 本机到 GitHub 频繁 `Connection reset` | 网络恢复后 `git push origin main` |
@@ -145,7 +152,8 @@ adb shell am start -n io.github.xht252.motang/.MainActivity -e destination model
 adb shell am start -n io.github.xht252.motang/.MainActivity -e query libai
 ```
 
-**模型放置（手工）**：
+**模型下载**：设置 → 模型管理 → ModelScope 列表，点击下载即可；完成后自动启用。
+仅在无网络/特殊模型时手工放置：
 
 ```powershell
 adb push model\MiniCPM5-2B-Q4_K_M.gguf `

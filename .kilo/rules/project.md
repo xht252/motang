@@ -49,7 +49,7 @@
   保留 `canScheduleExactAlarms` 防御性检查与 WorkManager 降级链。
 - 16KB 对齐：保留链接参数；M0 作为硬门槛校验，M6 起降为警告项。
 - ABI：release 仅 `arm64-v8a`；`x86_64` 仅供 debug/模拟器。
-- **APK 体积**：语料全量内置（853,349 首），M6 release APK 实测 133.9 MB
+- **APK 体积**：语料全量内置（853,349 首），M6 release APK 实测 134.0 MB
   （语料 111.5 MB + 子集字体 7.3 MB + dex + so）。
   原「≤ 40 MB」指标由 `.kilo/memory/DECISIONS.md` 第 20 条正式废止，
   体积上限改按「语料 + 代码 + 字体」实测登记，不再设固定值。

@@ -346,21 +346,24 @@ Qwen3-0.6B 作为低内存兜底。备选（Gemma-3-1B / Llama-3.2-1B / R1-Disti
 ## 25. M6 模型管理：目录数据驱动 + 运行时档位探测
 
 **决策**：模型信息全部放 `app/src/main/assets/model_catalog.json`，
-代码只负责解析/下载/校验，不写死机型或模型白名单。当前目录：
+代码只负责解析/下载/校验，不写死机型或模型白名单。当前目录（14 个）：
+Qwen2.5 0.5B/1.5B(Q4/Q8)/3B、Qwen3 0.6B/1.7B/4B/8B、DeepSeek-R1-Distill-Qwen-1.5B、
+MiniCPM5-2B、MiniCPM3-4B、InternLM2.5-1.8B、GLM-Edge 1.5B/4B。
 
-- `qwen2.5-1.5b-instruct-q4km`（T1 主用，1,117,320,736 B）
-- `qwen3-0.6b-q8`（低内存兜底，639,446,688 B）
-- `minicpm5-2b-q4km`（legacy，手动放置，不参与推荐）
-
-**Qwen3-0.6B 用 Q8_0 而非 Q4_K_M**：官方 GGUF 仓库只有 Q8_0；
-2026-11-27 用 HEAD 实测两个下载地址均返回 200，并记录了 HF LFS 的 SHA-256。
+**下载源改为 ModelScope（魔搭）**：国内网络无法稳定访问 Hugging Face；
+目录使用 `https://modelscope.cn/models/{repo}/resolve/master/{file}`，边下边算
+SHA-256（哈希取自 ModelScope 仓库 API 的 `Sha256`）。2026-11-27 在模拟器实测
+0.5B 模型完整下载、杀进程后 Range 续传、校验落盘并自动切换运行。
 
 **档位探测**：`MemTotal` 是硬门槛（≥7 GB Full / ≥4 GB Balanced / 否则 Lite），
 首跑浮点微基准只做降档；`Build.SOC_MODEL` 仅记录在设备信息里并用于识别模拟器，
 **不**参与白名单判断。测量结果写回 DataStore，后续启动不再重复跑。
 
-**下载策略**：HTTPS 直连 Hugging Face，边下边算 SHA-256，校验通过才 rename；
-失败/取消删除 `.part`。模型文件不参与备份。
+**下载策略**：ModelScope 的 resolve 地址会 302 到 CDN；客户端手动跟随重定向并
+保留 `Range`，边下边算 SHA-256，校验通过才 rename。网络中断保留 `.part`，
+只有校验失败才删除。下载完成后自动设为当前模型（无需再点“启用”）。
+设备内存不足（`minRamMb > nominalRamMb`）的模型禁用下载。
+模型文件不参与备份。
 
 ---
 
@@ -395,7 +398,7 @@ Qwen3-0.6B 作为低内存兜底。备选（Gemma-3-1B / Llama-3.2-1B / R1-Disti
 
 **基线**：上一版 `10000 / 1.0.0`，证书 SHA-256
 `81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3`。
-M6 提升到 `10001 / 1.0.1`，脚本实测全部 PASS。
+M6 提升到 `10005 / 1.0.5`，脚本实测全部 PASS。
 
 **理由**：自签直装最致命的失败是「换签名 → 无法覆盖安装 → 用户卸载 → Room 数据丢失」，
 版本不递增则系统直接拒绝覆盖。两项都必须在分发前自动检查，不能靠记忆。
@@ -432,7 +435,7 @@ M6 提升到 `10001 / 1.0.1`，脚本实测全部 PASS。
 
 **结果**：24.7 MB → 7.3 MB（请求 13,447 字符，字体覆盖 13,335；
 缺失 113 个全是 U+202A 与私用区，属于语料噪声，UI 字符无缺失）。
-release APK 141.7 → 133.9 MB。
+release APK 141.7 → 134.0 MB。
 
 **约定**：
 - 完整字库放 `font-src/LXGWWenKai-Regular.ttf`（gitignored），子集写回 assets；
@@ -473,3 +476,54 @@ release APK 141.7 → 133.9 MB。
 
 **验证**：模拟器（x86_64 debug）MiniCPM 产出 563 字思考段并折叠显示；
 Qwen3 思考闭合后的答案展示待真机确认。
+
+---
+
+## 34. 1.0.4 交互修复：时间选择、解析预生成、对话历史、统计同步
+
+**提醒时间**：改用 Material3 `TimePicker` 对话框，可自由选择时/分；
+不再用 ± 逐小时步进。24 小时制。
+
+**逐句解析**：
+- 抽到诗后立即预生成解析（与背诵时间重叠），背完切换解析页时通常已有内容。
+- 小模型整首结构化输出会漏句/复读，改为逐句短请求（few-shot 翻译+关键词），
+  每句完成即回调；4 线程、`maxTokens=80`，模拟器 0.5B 约 4.4~4.9 秒/句。
+- 解析页显示 `已完成 X/Y` 与「先完成打卡」，避免用户被长诗卡住。
+- 解析缓存仍按「诗题+作者+首句+模型+Prompt 版本」；PROMPT_VER=7。
+
+**对话历史**：
+- 状态从 ChatScreen `remember` 提升为 Activity 级 `ChatViewModel`；
+  切 tab、旋转、进程重启都不丢。
+- 历史落盘 `files/chat_history.json`（最多 30 会话 / 每会话 200 条），
+  对话页顶部「历史 / 新对话」可选会话；不提升 Room schema，避免迁移丢数据。
+
+**统计同步**：打卡学习完成会 `statsVersion++`，统计页与「已背会」立即刷新；
+每日学习从抽到诗开始计时，`activeMs` 写入 Room（上限 2 小时），
+修复「打卡天数仍为 0」的问题。
+
+**密度**：按 ui-ux-pro-max 的 Minimalism/Swiss + density 8 指引，
+打卡页增加 3 个摘要卡与流程步骤胶囊，解析/诗文改为浅纸色卡片；
+外页边距 16/12 → 12/8、间距 12 → 8，宽屏内容居中，减少空白。
+
+---
+
+## 35. 1.0.5 提醒可靠性 + 应用图标
+
+**提醒不显示的根因与修复**：
+1. 旧渠道 `daily_reminder_v2` 为 `IMPORTANCE_LOW` + `.setSilent(true)`，
+   部分 ROM 会直接折叠/静默；改为新渠道 `daily_reminder_v3`：
+   `IMPORTANCE_HIGH`、渠道无声音/无震动、锁屏可见，builder 不再 `setSilent`。
+2. 13+ 若用户拒绝 `POST_NOTIFICATIONS`，通知会被静默跳过；
+   设置页新增「提醒状态」：通知权限、精确闹钟、下次提醒时间、
+   「开启通知 / 通知设置 / 发送测试提醒」。
+3. WorkManager 降级原先固定 `setInitialDelay(1h)`，与用户选择时间错位；
+   改为 `nextTriggerMillis - now`，并记录首次延迟。
+4. 通知小图标改用应用内单色 `ic_notification`，避免系统图标在部分 ROM 不显示。
+
+**验证**：模拟器把时间设为 14:25，14:25:00 收到 `闹钟触发`，
+14:25:02 `通知已发送`；`dumpsys notification` 可见：
+`channel=daily_reminder_v3 importance=4 icon=RESOURCE pkg=io.github.xht252.motang`。
+
+**图标**：新增自适应矢量图标（墨底 `#1B1B1B` + 弯月/三行诗/印章红 `#B23A2B`），
+v26 只含 background/foreground，v33 额外提供 monochrome；通知用单色剪影。
+AI 出图提示词与接入步骤写在 `docs/APP-ICON-PROMPT.md`。

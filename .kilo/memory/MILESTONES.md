@@ -394,24 +394,24 @@ fn list_authors(meta_dir: String, prefix: String, limit: u32) -> Result<Vec<Stri
 | release 构建 | ✅ 通过 |
 | 链接期 strip | `libmotang_llm.so` 60.7 MB → 约 7 MB（AGP debugSymbolLevel 对本模块无效，改 `-s`） |
 | R8 full mode | ✅ `isMinifyEnabled/isShrinkResources` 打开，dex 收缩 |
-| **APK 体积** | 202.4 → 141.6 MB；字体子集化后 **133.9 MB** |
+| **APK 体积** | 202.4 → 141.6 MB；字体子集化后 **134.0 MB** |
 | 16KB 对齐 | `libmotang_ffi.so` / `libmotang_llm.so` LOAD 均 `0x4000` |
 
-**体积构成（133.9 MB）**：语料 111.5 MB（83%）+ 字体 7.3 MB（子集，13,447 字符）
+**体积构成（134.0 MB）**：语料 111.5 MB（83%）+ 字体 7.3 MB（子集，13,447 字符）
 + dex≈15 MB + so≈16 MB。
 
 **P0 已完成（2026-11-27）**
 
 | 项 | 结果 |
 |---|---|
-| 模型目录 | `assets/model_catalog.json` 数据驱动；Qwen2.5-1.5B-Q4_K_M / Qwen3-0.6B-Q8_0（URL + SHA-256 实测可用）/ MiniCPM5 legacy |
+| 模型目录 | `assets/model_catalog.json` 数据驱动，**ModelScope 国内源 14 个 GGUF**：Qwen2.5/Qwen3/DeepSeek-R1/MiniCPM/InternLM/GLM-Edge，均带 SHA-256 与最低内存 |
 | 档位探测 | MemTotal + 首跑微基准（SOC_MODEL 仅记录/识别模拟器，无机型白名单）；首次测量写回 DataStore；支持手动覆盖并显示自动探测依据 |
-| 下载/删除/激活 | 断点续传（Range）+ 边下边算 SHA-256，校验通过才落盘；进度通知可直达模型页；无模型时解析/问诗有明确提示 |
+| 下载/删除/激活 | ModelScope 302→CDN 手动跟随并保留 Range；断点续传 + SHA-256；进度通知；下载完成自动切换并可直接运行；内存不足禁用下载 |
 | 导出/导入 | zip：`manifest.json`（format/dbVersion/app 版本/条目校验和）+ 会话/解析/偏好；导入先全量校验再 Room 事务恢复 |
 | 迁移排除项 | 模型文件不打包；`ongoing_*` 不迁移（避免重复计时） |
 | 发布验收 | `.kilo/scripts/verify-release.ps1` + `docs/RELEASE-BASELINE.json`：签名指纹、versionCode 递增、arm64-only、16KB（警告） |
-| 版本 | `versionCode 10001 / versionName 1.0.1`；证书 SHA-256 `81b9bd1a…7b52b3` 与基线一致 |
-| APK | **133.9 MB**（release，仅 arm64-v8a） |
+| 版本 | `versionCode 10005 / versionName 1.0.5`；证书 SHA-256 `81b9bd1a…7b52b3` 与基线一致 |
+| APK | **134.0 MB**（release，仅 arm64-v8a） |
 | 字体子集化 | 24.7 → 7.3 MB；`subset-font.ps1` + Rust `charset` bin，覆盖语料与 UI 源码字符 |
 
 **P1 已完成（2026-11-27，模拟器烟测）**
