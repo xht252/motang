@@ -251,8 +251,8 @@ android {
         release {
             // M0 关闭 R8：JNA + uniffi 绑定在 M0 尚未验证混淆安全性。
             // M6 再开启 full mode（proguard-rules.pro 已预置必要 keep 规则）。
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
