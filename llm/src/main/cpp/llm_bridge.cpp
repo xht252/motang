@@ -177,7 +177,7 @@ Java_io_github_xht252_motang_llm_LlmNative_releaseModel(JNIEnv* /*env*/, jobject
 JNIEXPORT jstring JNICALL
 Java_io_github_xht252_motang_llm_LlmNative_generateStream(
     JNIEnv* env, jobject /*thiz*/, jstring prompt, jint max_tokens, jfloat temperature,
-    jobject sink) {
+    jboolean keep_think, jobject sink) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ctx == nullptr || g_model == nullptr || g_vocab == nullptr) {
         return env->NewStringUTF("");
@@ -197,9 +197,14 @@ Java_io_github_xht252_motang_llm_LlmNative_generateStream(
     std::string text = raw_prompt;
     {
         const char* tmpl = llama_model_chat_template(g_model, nullptr);
+        // 默认关闭思考以降低首字延迟；用户显式开启时去掉 /no_think，
+        // 并跳过 ThinkFilter，让 <think> 段原样流给 UI。
+        const std::string system_prompt = keep_think
+            ? "你是古典文学助教。仅依据给定诗文作答，不虚构典故，不确定处写「存疑」。"
+            : "你是古典文学助教。仅依据给定诗文作答，不虚构典故，不确定处写「存疑」。直接给出答案，不要输出思考过程。\n/no_think";
         llama_chat_message msgs[2];
         msgs[0].role = "system";
-        msgs[0].content = "你是古典文学助教。仅依据给定诗文作答，不虚构典故，不确定处写「存疑」。直接给出答案，不要输出思考过程。\n/no_think";
+        msgs[0].content = system_prompt.c_str();
         msgs[1].role = "user";
         msgs[1].content = raw_prompt.c_str();
         const int need = llama_chat_apply_template(tmpl, msgs, 2, true, nullptr, 0);
@@ -235,6 +240,7 @@ Java_io_github_xht252_motang_llm_LlmNative_generateStream(
 
     llama_sampler* smpl = make_sampler(temperature);
     ThinkFilter filter;
+    if (keep_think) filter.passed = true;  // 不过滤思考段，原样转发。
     std::string answer;
     const int limit = max_tokens > 0 ? max_tokens : 256;
     std::vector<char> piece(64);
@@ -298,12 +304,15 @@ Java_io_github_xht252_motang_llm_LlmNative_generateStream(
         if (cut != std::string::npos) answer.resize(cut);
 
         // 剥离思考块：模型可能输出未闭合的 <think>，直接展示会像 prompt 复读。
-        const size_t think_end = answer.find("</think>");
-        if (think_end != std::string::npos) {
-            answer.erase(0, think_end + 8);
-        } else {
-            const size_t think_open = answer.find("<think>");
-            if (think_open != std::string::npos) answer.erase(0, think_open + 7);
+        // keep_think 时保留，由 UI 折叠展示。
+        if (!keep_think) {
+            const size_t think_end = answer.find("</think>");
+            if (think_end != std::string::npos) {
+                answer.erase(0, think_end + 8);
+            } else {
+                const size_t think_open = answer.find("<think>");
+                if (think_open != std::string::npos) answer.erase(0, think_open + 7);
+            }
         }
 
         // 若模型把 prompt 原样回显，去掉这段前缀。
@@ -331,7 +340,7 @@ Java_io_github_xht252_motang_llm_LlmNative_generate(
     jmethodID ctor = env->GetMethodID(sink_cls, "<init>", "()V");
     jobject sink = env->NewObject(sink_cls, ctor);
     jstring result = Java_io_github_xht252_motang_llm_LlmNative_generateStream(
-        env, nullptr, prompt, max_tokens, temperature, sink);
+        env, nullptr, prompt, max_tokens, temperature, JNI_FALSE, sink);
     if (sink != nullptr) env->DeleteLocalRef(sink);
     env->DeleteLocalRef(sink_cls);
     return result;

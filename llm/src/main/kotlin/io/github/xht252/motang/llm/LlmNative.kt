@@ -44,6 +44,7 @@ object LlmNative {
         prompt: String,
         maxTokens: Int,
         temperature: Float,
+        keepThink: Boolean,
         sink: TokenSink,
     ): String
 

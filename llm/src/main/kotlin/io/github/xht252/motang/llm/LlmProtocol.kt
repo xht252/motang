@@ -16,6 +16,7 @@ object LlmProtocol {
     const val KEY_PROMPT = "prompt"
     const val KEY_MAX_TOKENS = "max_tokens"
     const val KEY_TEMPERATURE = "temperature"
+    const val KEY_KEEP_THINK = "keep_think"
     const val KEY_AUDIO_PATH = "audio_path"
     const val KEY_MMPROJ_PATH = "mmproj_path"
     const val KEY_ASR_MODEL = "asr_model"

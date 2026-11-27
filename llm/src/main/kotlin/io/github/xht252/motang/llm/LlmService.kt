@@ -48,6 +48,7 @@ class LlmService : Service() {
                 val prompt = msg.data.getString(LlmProtocol.KEY_PROMPT).orEmpty()
                 var maxTokens = msg.data.getInt(LlmProtocol.KEY_MAX_TOKENS, 256)
                 val temperature = msg.data.getFloat(LlmProtocol.KEY_TEMPERATURE, 0.3f)
+                val keepThink = msg.data.getBoolean(LlmProtocol.KEY_KEEP_THINK, false)
                 val reply = msg.replyTo
                 // 热约束：接近节流阈值时缩短生成长度，避免持续高温降频。
                 val headroom = thermalHeadroom() 
@@ -58,7 +59,7 @@ class LlmService : Service() {
                 worker.execute {
                     val started = System.currentTimeMillis()
                     val text = runCatching {
-                        LlmNative.generateStream(prompt, maxTokens, temperature) { delta ->
+                        LlmNative.generateStream(prompt, maxTokens, temperature, keepThink) { delta ->
                             reply?.send(tokenMessage(delta))
                         }
                     }

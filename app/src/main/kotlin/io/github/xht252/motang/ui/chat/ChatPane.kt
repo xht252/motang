@@ -15,11 +15,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -29,6 +35,10 @@ import io.github.xht252.motang.ui.theme.LocalInkTokens
 data class ChatMessage(
     val text: String,
     val fromUser: Boolean,
+    /** 模型原始输出（含 think 标签），流式拆分用。 */
+    val raw: String = "",
+    /** `<think>` 段内容。 */
+    val thinking: String = "",
 )
 
 /**
@@ -44,6 +54,8 @@ fun ChatPane(
     messages: List<ChatMessage>,
     input: String,
     busy: Boolean,
+    keepThink: Boolean,
+    onToggleThink: (Boolean) -> Unit,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
@@ -66,7 +78,22 @@ fun ChatPane(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("问诗", style = MaterialTheme.typography.headlineSmall, color = tokens.ink)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "问诗",
+                style = MaterialTheme.typography.headlineSmall,
+                color = tokens.ink,
+                modifier = Modifier.weight(1f),
+            )
+            FilterChip(
+                selected = keepThink,
+                onClick = { onToggleThink(!keepThink) },
+                label = { Text("显示思考") },
+            )
+        }
 
         LazyColumn(
             state = listState,
@@ -100,9 +127,14 @@ fun ChatPane(
                             .fillMaxWidth()
                             .widthIn(max = tokens.maxReadingWidth),
                     ) {
+                        if (message.thinking.isNotBlank()) {
+                            ThinkingBlock(message.thinking)
+                        }
                         // AI 侧不用气泡：长解析以阅读为主，气泡会压缩行宽。
                         Text(
-                            text = message.text.ifBlank { "思考中…" },
+                            text = message.text.ifBlank {
+                                if (message.thinking.isNotBlank()) "" else "思考中…"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.ink,
                         )
@@ -128,6 +160,25 @@ fun ChatPane(
             Button(onClick = onSend, enabled = !busy && input.isNotBlank()) {
                 Text(if (busy) "生成中…" else "发送")
             }
+        }
+    }
+}
+
+/** 可折叠的思考过程；默认收起，避免长思考淹没答案。 */
+@Composable
+private fun ThinkingBlock(text: String) {
+    val tokens = LocalInkTokens.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "收起思考过程" else "思考过程（${text.length} 字）")
+        }
+        if (expanded) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.pencil,
+            )
         }
     }
 }

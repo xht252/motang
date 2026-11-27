@@ -76,11 +76,17 @@ class LlmClient(private val context: Context) {
             data.putInt(LlmProtocol.KEY_CTX, nCtx)
         }
 
-    suspend fun generate(prompt: String, maxTokens: Int = 256, temperature: Float = 0.3f): String =
+    suspend fun generate(
+        prompt: String,
+        maxTokens: Int = 256,
+        temperature: Float = 0.3f,
+        keepThink: Boolean = false,
+    ): String =
         send(LlmProtocol.MSG_GENERATE) { data ->
             data.putString(LlmProtocol.KEY_PROMPT, prompt)
             data.putInt(LlmProtocol.KEY_MAX_TOKENS, maxTokens)
             data.putFloat(LlmProtocol.KEY_TEMPERATURE, temperature)
+            data.putBoolean(LlmProtocol.KEY_KEEP_THINK, keepThink)
         }
 
     /**
@@ -94,11 +100,12 @@ class LlmClient(private val context: Context) {
         prompt: String,
         maxTokens: Int = 256,
         temperature: Float = 0.3f,
+        keepThink: Boolean = false,
         onToken: (String) -> Unit,
     ): String {
         tokenSink = onToken
         return try {
-            generate(prompt, maxTokens, temperature)
+            generate(prompt, maxTokens, temperature, keepThink)
         } finally {
             tokenSink = null
         }
