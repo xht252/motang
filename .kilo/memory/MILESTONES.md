@@ -386,3 +386,26 @@ fn list_authors(meta_dir: String, prefix: String, limit: u32) -> Result<Vec<Stri
 
 **限制**
 - 模拟器以 `-no-audio` 运行，无法验证真实识别质量；需真机或开启主机麦克风。
+## M6 进展（2026-11-27）
+
+**已完成**
+| 项 | 结果 |
+|---|---|
+| release 构建 | ✅ 通过 |
+| 链接期 strip | `libmotang_llm.so` 60.7 MB → 约 7 MB（AGP debugSymbolLevel 对本模块无效，改 `-s`） |
+| R8 full mode | ✅ `isMinifyEnabled/isShrinkResources` 打开，dex 收缩 |
+| **APK 体积** | 202.4 → **141.6 MB** |
+| 16KB 对齐 | `libmotang_ffi.so` / `libmotang_llm.so` LOAD 均 `0x4000` |
+
+**体积构成**：语料 111.5 MB（75%）+ 字体 24.7 MB + dex≈15 MB + so≈16 MB。
+
+**未完成（P0）**
+- 导出/导入迁移（Room + DataStore → zip + manifest + 校验和）
+- 模型管理页（下载/删除/档位选择）
+- 签名指纹核对、versionCode 递增校验
+
+**未完成（P1/P2）**
+- Baseline Profile、Macrobenchmark（冷启动/检索 P95/jank 实测）
+- 截图测试、开合连续性 Instrumented test
+- 思考链展示（对话页当前 `/no_think`）
+- 字体子集化（可再省约 15 MB）
