@@ -51,10 +51,11 @@ fun ChatPane(
     val tokens = LocalInkTokens.current
     val listState = rememberLazyListState()
 
-    // 新消息或流式增量时贴底
-    LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) {
+    // 只在消息条数变化时贴底：流式增量若也触发，会每 token 重启一次滚动动画，
+    // 造成严重掉帧甚至看起来「卡死」。用 scrollToItem 瞬移更稳。
+    LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+            listState.scrollToItem(messages.lastIndex)
         }
     }
 

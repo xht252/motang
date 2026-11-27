@@ -44,6 +44,7 @@ fun SearchPane(
     onSubmit: () -> Unit,
     onOpenPoem: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onLoadMore: () -> Unit = {},
 ) {
     val tokens = LocalInkTokens.current
 
@@ -71,6 +72,7 @@ fun SearchPane(
                 onQueryChange = onQueryChange,
                 onSubmit = onSubmit,
                 onOpenPoem = onOpenPoem,
+                onLoadMore = onLoadMore,
             )
         }
     }
@@ -98,6 +100,7 @@ private fun SearchBody(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onOpenPoem: (String) -> Unit,
+    onLoadMore: () -> Unit,
 ) {
     val tokens = LocalInkTokens.current
     val fontScale = LocalFontScale.current
@@ -165,6 +168,19 @@ private fun SearchBody(
                 TextButton(onClick = { onOpenPoem(hit.poemId) }) { Text("阅读") }
             }
             HorizontalDivider(color = tokens.hairline)
+        }
+
+        // 分页：只在还有剩余结果时出现，避免无意义的按钮。
+        if (state.hits.size < state.total) {
+            item(key = "load-more") {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onLoadMore,
+                    enabled = !state.loadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (state.loadingMore) "加载中…" else "加载更多（/）")
+                }
+            }
         }
     }
 }

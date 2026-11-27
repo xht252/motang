@@ -29,6 +29,8 @@ data class SearchUiState(
     val total: Int = 0,
     val page: Int = 1,
     val loading: Boolean = false,
+    /** 正在追加下一页（与首次检索区分，避免整列表闪烁）。 */
+    val loadingMore: Boolean = false,
     val error: String? = null,
     val selected: PoemDetail? = null,
     /** 本次结果是否包含正文扫描匹配。 */
@@ -126,6 +128,37 @@ class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
                 .onFailure { error ->
                     _state.update {
                         it.copy(loading = false, error = error.message ?: "检索失败")
+                    }
+                }
+        }
+    }
+
+    /** 加载下一页并追加到现有结果。 */
+    fun loadMore() {
+        val current = _state.value
+        if (current.loading || current.loadingMore) return
+        if (current.hits.size >= current.total) return
+        val query = current.query.trim()
+        if (query.isEmpty()) return
+
+        viewModelScope.launch {
+            _state.update { it.copy(loadingMore = true) }
+            val nextPage = current.page + 1
+            runCatching { repository.search(query, page = nextPage, pageSize = PAGE_SIZE) }
+                .onSuccess { page ->
+                    _state.update { state ->
+                        state.copy(
+                            loadingMore = false,
+                            page = nextPage,
+                            hits = (state.hits + page.hits.map { hit -> hit.toUi() })
+                                .distinctBy { it.poemId },
+                            total = page.total.toInt(),
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(loadingMore = false, error = error.message ?: "加载失败")
                     }
                 }
         }
