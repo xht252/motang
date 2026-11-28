@@ -191,6 +191,78 @@ impl SearchEngine {
         Ok(SearchResult { hits, total })
     }
 
+    /// 按作者过滤一页（中文姓名或作者拼音）。
+    ///
+    /// 与通用 `search` 不同：只查 author / author_pinyin / author_initials，
+    /// 不会因为标题或正文里出现同字而混入其他作者的作品。
+    pub fn search_author(
+        &self,
+        author: &str,
+        page: u32,
+        page_size: u32,
+    ) -> tantivy::Result<SearchResult> {
+        let trimmed = author.trim();
+        if trimmed.is_empty() {
+            return Ok(SearchResult {
+                hits: Vec::new(),
+                total: 0,
+            });
+        }
+
+        let page_size = page_size.clamp(1, 100) as usize;
+        let offset = (page.max(1) - 1) as usize * page_size;
+        let parsed = self.build_author_query(trimmed)?;
+        let searcher = self.reader.searcher();
+
+        let total = searcher.search(parsed.as_ref(), &Count)? as u64;
+        let top = searcher.search(
+            parsed.as_ref(),
+            &TopDocs::with_limit(offset + page_size).order_by_score(),
+        )?;
+
+        let mut hits = Vec::new();
+        for (score, addr) in top.iter().skip(offset) {
+            let stored: TantivyDocument = searcher.doc(*addr)?;
+            let title = text_of(&stored, self.fields.title);
+            let author = text_of(&stored, self.fields.author);
+            hits.push(SearchHit {
+                poem_id: text_of(&stored, self.fields.id),
+                snippet: format!("《{title}》{author}"),
+                title,
+                author,
+                score: *score,
+            });
+        }
+
+        Ok(SearchResult { hits, total })
+    }
+
+    fn build_author_query(&self, author: &str) -> tantivy::Result<Box<dyn Query>> {
+        let is_ascii = author
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || c.is_ascii_whitespace());
+
+        if !is_ascii {
+            let parser = QueryParser::for_index(&self.index, vec![self.fields.author]);
+            return Ok(Box::new(parser.parse_query(author)?));
+        }
+
+        let compact: String = author
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let pattern = format!("{compact}.*");
+        let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+        for field in [self.fields.author_initials, self.fields.author_pinyin] {
+            clauses.push((
+                Occur::Should,
+                Box::new(RegexQuery::from_pattern(&pattern, field)?),
+            ));
+        }
+        Ok(Box::new(BooleanQuery::new(clauses)))
+    }
+
     fn build_query(&self, query: &str) -> tantivy::Result<Box<dyn Query>> {
         let is_ascii = query
             .chars()
@@ -399,6 +471,18 @@ mod tests {
         let (_d, engine) = engine_with(&[poem("1", "静夜思", "李白", "床前明月光")]);
         let r = engine.search("libai", 1, 10).expect("search");
         assert_eq!(r.total, 1, "作者全拼应命中");
+    }
+
+    #[test]
+    fn author_filter_matches_name_and_pinyin() {
+        let (_d, engine) = engine_with(&[poem("1", "静夜思", "李白", "床前明月光")]);
+
+        let by_name = engine.search_author("李白", 1, 10).expect("author search");
+        assert_eq!(by_name.total, 1);
+        assert_eq!(by_name.hits[0].author, "李白");
+
+        let by_pinyin = engine.search_author("libai", 1, 10).expect("author pinyin");
+        assert_eq!(by_pinyin.total, 1, "作者全拼应命中");
     }
 
     #[test]

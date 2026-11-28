@@ -10,6 +10,7 @@ import io.github.xht252.motang.core.getPoem as ffiGetPoem
 import io.github.xht252.motang.core.listAuthors
 import io.github.xht252.motang.core.openIndex as ffiOpenIndex
 import io.github.xht252.motang.core.search
+import io.github.xht252.motang.core.searchByAuthor as ffiSearchByAuthor
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -90,6 +91,15 @@ class SearchRepository(private val context: Context) {
 
     suspend fun search(query: String, page: Int, pageSize: Int): Page = withContext(Dispatchers.IO) {
         search(query, page.toUInt(), pageSize.toUInt())
+    }
+
+    /** Rust 侧按作者过滤；中文姓名或作者拼音。 */
+    suspend fun searchByAuthor(
+        author: String,
+        page: Int,
+        pageSize: Int,
+    ): Page = withContext(Dispatchers.IO) {
+        ffiSearchByAuthor(author, page.toUInt(), pageSize.toUInt())
     }
 
     /** 随机抽一首（每日打卡）。 */

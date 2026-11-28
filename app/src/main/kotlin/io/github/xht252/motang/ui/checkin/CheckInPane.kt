@@ -11,27 +11,40 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.xht252.motang.data.StudyRepository
+import io.github.xht252.motang.ui.search.IndexState
 import io.github.xht252.motang.ui.search.PoemDetail
+import io.github.xht252.motang.ui.search.SearchUiState
 import io.github.xht252.motang.ui.stats.formatDuration
 import io.github.xht252.motang.ui.theme.LocalInkTokens
 import kotlinx.coroutines.runBlocking
@@ -47,6 +60,12 @@ fun CheckInPane(
     actions: DailyActions,
     onExportPdf: () -> Unit,
     streak: Int,
+    search: SearchUiState = SearchUiState(),
+    onQueryChange: (String) -> Unit = {},
+    onSubmit: () -> Unit = {},
+    onChoosePoem: (String) -> Unit = {},
+    onLoadAuthors: (String) -> Unit = {},
+    onAuthorSelected: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalInkTokens.current
@@ -87,7 +106,16 @@ fun CheckInPane(
         HorizontalDivider(color = tokens.hairline)
 
         when (state.phase) {
-            DailyPhase.Idle -> IdleBlock(state, actions)
+            DailyPhase.Idle -> IdleBlock(
+                state = state,
+                actions = actions,
+                search = search,
+                onQueryChange = onQueryChange,
+                onSubmit = onSubmit,
+                onChoosePoem = onChoosePoem,
+                onLoadAuthors = onLoadAuthors,
+                onAuthorSelected = onAuthorSelected,
+            )
             DailyPhase.Reciting -> RecitingBlock(state, actions)
             DailyPhase.Analyzing -> AnalyzingBlock(state, actions)
             DailyPhase.Done -> DoneBlock(state, actions, onExportPdf)
@@ -109,35 +137,237 @@ private fun SummaryTile(label: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun IdleBlock(state: DailyState, actions: DailyActions) {
+private fun IdleBlock(
+    state: DailyState,
+    actions: DailyActions,
+    search: SearchUiState,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onChoosePoem: (String) -> Unit,
+    onLoadAuthors: (String) -> Unit,
+    onAuthorSelected: (String) -> Unit,
+) {
     val tokens = LocalInkTokens.current
+    val searchReady = search.index is IndexState.Ready
+    var showAuthors by rememberSaveable { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = tokens.maxReadingWidth)
             .background(tokens.paperDeep, RoundedCornerShape(12.dp))
-            .padding(14.dp),
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            "今天还没开始。随机抽一首唐诗，背完再看逐句解析。",
+            "今天想背哪首？可以搜标题、作者、诗句或拼音。",
             style = MaterialTheme.typography.bodyMedium,
             color = tokens.ink,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StepChip("1", "抽诗")
+            StepChip("1", "搜诗")
             StepChip("2", "背诵")
             StepChip("3", "解析打卡")
         }
+
+        OutlinedTextField(
+            value = search.query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            enabled = searchReady && !state.loading,
+            label = { Text("搜标题 / 作者 / 诗句 / 拼音") },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = onSubmit,
+                enabled = searchReady && search.query.isNotBlank() && !search.loading,
+            ) { Text(if (search.loading) "搜索中…" else "搜索") }
+            OutlinedButton(onClick = actions::draw, enabled = !state.loading) {
+                Text(if (state.loading) "抽诗中…" else "随机一首")
+            }
+            TextButton(
+                onClick = { showAuthors = true },
+                enabled = searchReady,
+            ) { Text("按作者") }
+        }
+        search.authorFilter?.let { author ->
+            Text(
+                "作者：$author · 共 ${search.total} 首",
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.seal,
+            )
+        }
+
+        when {
+            !searchReady -> Text(
+                "索引准备中，稍后即可搜索；也可以先随机抽一首。",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.pencil,
+            )
+            search.error != null -> Text(
+                search.error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        if (search.hits.isNotEmpty()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 230.dp),
+            ) {
+                items(search.hits.take(8), key = { it.poemId }) { hit ->
+                    TextButton(
+                        onClick = { onChoosePoem(hit.poemId) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "《${hit.title}》${hit.author}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            // 作者/标题检索时 snippet 往往就是标题本身，避免每行重复。
+                            val snippet = hit.snippet.trim()
+                            if (snippet.isNotBlank() &&
+                                !snippet.startsWith("《${hit.title}》")
+                            ) {
+                                Text(
+                                    text = snippet,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.pencil,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (search.total > 8) {
+                Text(
+                    "共 ${search.total} 首，输入更精确的关键词可缩小范围。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.pencil,
+                )
+            }
+        } else if (searchReady && search.query.isNotBlank() &&
+            !search.loading && search.total == 0 && search.error == null
+        ) {
+            Text(
+                "没有匹配的诗，换个关键词试试。",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.pencil,
+            )
+        }
     }
+
+    if (showAuthors) {
+        AuthorPickerDialog(
+            authors = search.authors,
+            loading = search.authorsLoading,
+            onPrefixChange = onLoadAuthors,
+            onSelect = { author ->
+                showAuthors = false
+                onAuthorSelected(author)
+            },
+            onDismiss = { showAuthors = false },
+        )
+    }
+
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    Button(
-        onClick = actions::draw,
-        enabled = !state.loading,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(if (state.loading) "抽诗中…" else "开始今日背诵")
-    }
+}
+
+private val commonAuthors = listOf(
+    "李白", "杜甫", "白居易", "王维", "孟浩然", "李商隐", "杜牧", "刘禹锡",
+)
+
+@Composable
+private fun AuthorPickerDialog(
+    authors: List<String>,
+    loading: Boolean,
+    onPrefixChange: (String) -> Unit,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tokens = LocalInkTokens.current
+    var prefix by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("按作者搜索") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = prefix,
+                    onValueChange = {
+                        prefix = it
+                        onPrefixChange(it)
+                    },
+                    singleLine = true,
+                    label = { Text("作者名前缀（如 李）") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text(
+                    "常用作者",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.pencil,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    commonAuthors.forEach { author ->
+                        TextButton(onClick = { onSelect(author) }) { Text(author) }
+                    }
+                }
+
+                if (loading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp),
+                ) {
+                    items(authors, key = { it }) { author ->
+                        TextButton(
+                            onClick = { onSelect(author) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(author, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                if (!loading && authors.isEmpty()) {
+                    Text(
+                        if (prefix.isBlank()) {
+                            "输入作者名前缀，或点上方常用作者。"
+                        } else {
+                            "没有匹配的作者"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.pencil,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
 }
 
 @Composable

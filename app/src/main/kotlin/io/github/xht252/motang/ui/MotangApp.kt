@@ -375,6 +375,23 @@ fun MotangApp(initialQuery: String? = null, initialDestination: String? = null) 
                 finishSession()
                 viewModel.closePoem()
             },
+            onChoosePoem = { poemId ->
+                scope.launch {
+                    runCatching { application.repository.getPoem(poemId) }
+                        .getOrNull()
+                        ?.let { poem ->
+                            dailyActions.startWith(
+                                io.github.xht252.motang.ui.search.PoemDetail(
+                                    poemId = poem.id,
+                                    title = poem.title,
+                                    author = poem.author,
+                                    paragraphs = poem.paragraphs,
+                                    notes = poem.notes,
+                                ),
+                            )
+                        }
+                }
+            },
         )
     }
 }

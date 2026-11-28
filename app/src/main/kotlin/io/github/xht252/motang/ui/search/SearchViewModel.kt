@@ -41,6 +41,8 @@ data class SearchUiState(
     val authorsLoading: Boolean = false,
     /** 最近检索词。 */
     val recent: List<String> = emptyList(),
+    /** 非空表示当前结果是「按作者」过滤，而不是普通关键词检索。 */
+    val authorFilter: String? = null,
 )
 
 data class PoemDetail(
@@ -97,10 +99,12 @@ class SearchViewModel(
         }
     }
 
-    /** 选中作者：把作者名作为检索词并立即检索。 */
+    /** 选中作者：调用 Rust 的作者过滤，而不是把名字当普通关键词。 */
     fun selectAuthor(author: String) {
-        _state.update { it.copy(query = author) }
-        submitSearch()
+        val trimmed = author.trim()
+        if (trimmed.isEmpty()) return
+        _state.update { it.copy(query = trimmed, authorFilter = trimmed) }
+        submitAuthorSearch(trimmed)
     }
 
     fun selectRecent(query: String) {
@@ -144,7 +148,8 @@ class SearchViewModel(
     }
 
     fun onQueryChange(value: String) {
-        _state.update { it.copy(query = value) }
+        // 手动改关键词后退出「按作者」模式，下次搜索走普通检索。
+        _state.update { it.copy(query = value, authorFilter = null) }
     }
 
     fun submitSearch() {
@@ -158,7 +163,9 @@ class SearchViewModel(
 
         viewModelScope.launch {
             settings.addRecentQuery(query)
-            _state.update { it.copy(loading = true, error = null, page = 1) }
+            _state.update {
+                it.copy(loading = true, error = null, page = 1, authorFilter = null)
+            }
             runCatching { repository.search(query, page = 1, pageSize = PAGE_SIZE) }
                 .onSuccess { page ->
                     _state.update {
@@ -182,6 +189,45 @@ class SearchViewModel(
         }
     }
 
+    /** Rust 侧按作者过滤；与普通关键词检索分开，避免同字标题/正文混入。 */
+    private fun submitAuthorSearch(author: String) {
+        if (_state.value.index !is IndexState.Ready) return
+        viewModelScope.launch {
+            settings.addRecentQuery(author)
+            _state.update {
+                it.copy(
+                    loading = true,
+                    error = null,
+                    page = 1,
+                    authorFilter = author,
+                    fromBodyScan = false,
+                )
+            }
+            runCatching { repository.searchByAuthor(author, page = 1, pageSize = PAGE_SIZE) }
+                .onSuccess { page ->
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            hits = page.hits.map { hit -> hit.toUi() },
+                            total = page.total.toInt(),
+                            authorFilter = author,
+                            fromBodyScan = false,
+                        )
+                    }
+                    Log.i(
+                        TAG,
+                        "author search author=$author total=${page.total} " +
+                            "first=${page.hits.firstOrNull()?.title}",
+                    )
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(loading = false, error = error.message ?: "作者检索失败")
+                    }
+                }
+        }
+    }
+
     /** 加载下一页并追加到现有结果。 */
     fun loadMore() {
         val current = _state.value
@@ -189,11 +235,18 @@ class SearchViewModel(
         if (current.hits.size >= current.total) return
         val query = current.query.trim()
         if (query.isEmpty()) return
+        val author = current.authorFilter
 
         viewModelScope.launch {
             _state.update { it.copy(loadingMore = true) }
             val nextPage = current.page + 1
-            runCatching { repository.search(query, page = nextPage, pageSize = PAGE_SIZE) }
+            runCatching {
+                if (author != null) {
+                    repository.searchByAuthor(author, page = nextPage, pageSize = PAGE_SIZE)
+                } else {
+                    repository.search(query, page = nextPage, pageSize = PAGE_SIZE)
+                }
+            }
                 .onSuccess { page ->
                     _state.update { state ->
                         state.copy(

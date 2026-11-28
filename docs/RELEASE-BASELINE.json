@@ -1,8 +1,8 @@
 ﻿{
-    "versionCode":  10006,
-    "versionName":  "1.0.6",
+    "versionCode":  10008,
+    "versionName":  "1.0.8",
     "certSha256":  "81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3",
-    "apkSha256":  "54d01bb84ab84b9644fbf374e5af4a00cbcd4b75b60c81129c0545a2ac456c6d",
-    "updatedAt":  "2026-11-27",
+    "apkSha256":  "cc786f08bc5ce4cc6a9f6882ced1f95f557c1741166e44b735a1dedafd43ae9a",
+    "updatedAt":  "2026-11-28",
     "updatedBy":  "verify-release.ps1"
 }

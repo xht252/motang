@@ -48,11 +48,15 @@ class DailyActions(
     private val reciteDone: () -> Unit,
     private val learnDone: (Boolean) -> Unit,
     private val next: () -> Unit,
+    private val start: (PoemDetail) -> Unit = {},
 ) {
     fun draw() = draw.invoke()
     fun finishReciting() = reciteDone.invoke()
     fun finishLearning(mastered: Boolean) = learnDone.invoke(mastered)
     fun continueLearning() = next.invoke()
+
+    /** 从检索引擎选择一首诗，直接进入背诵。 */
+    fun startWith(poem: PoemDetail) = start.invoke(poem)
 }
 
 /**
@@ -199,6 +203,21 @@ fun rememberDailyStudy(
             analysisCompletedPoemId = null
             state = state.copy(phase = DailyPhase.Idle, poem = null, lines = emptyList())
             pick()
+        },
+        start = { poem ->
+            analysisJob?.cancel()
+            analysisJob = null
+            analysisPoemId = poem.poemId
+            analysisCompletedPoemId = null
+            startedAt = System.currentTimeMillis()
+            state = state.copy(
+                phase = DailyPhase.Reciting,
+                poem = poem,
+                lines = poem.paragraphs.map { LineAnalysis(it) },
+                loading = false,
+                error = null,
+            )
+            startAnalysis(poem)
         },
     )
 

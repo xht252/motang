@@ -196,6 +196,32 @@ pub fn search(query: String, page: u32, page_size: u32) -> Result<Page, MotangEr
     })
 }
 
+/// 按作者精确检索一页。
+///
+/// 中文姓名走 author 字段，拼音/首字母走 author_pinyin / author_initials；
+/// 不扫描正文，避免同字标题或诗句混入。
+#[uniffi::export]
+pub fn search_by_author(author: String, page: u32, page_size: u32) -> Result<Page, MotangError> {
+    with_session(|session| {
+        let result = session.engine.search_author(&author, page, page_size)?;
+        Ok(Page {
+            hits: result
+                .hits
+                .into_iter()
+                .map(|h| Hit {
+                    poem_id: h.poem_id,
+                    title: h.title,
+                    author: h.author,
+                    snippet: h.snippet,
+                    score: h.score,
+                })
+                .collect(),
+            total: result.total,
+            from_body_scan: false,
+        })
+    })
+}
+
 /// 随机抽一首诗（每日打卡用）。
 ///
 /// 蓄水池抽样单遍扫描语料：853k 首约 1s，避免维护十几 MB 的 id 清单。

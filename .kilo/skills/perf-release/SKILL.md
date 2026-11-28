@@ -32,7 +32,7 @@ description: 当任务涉及 Baseline Profile、Macrobenchmark、R8、体积、1
 - **模型管理**：`assets/model_catalog.json` 数据驱动，支持断点续传、SHA-256、
   进度通知；档位由 MemTotal + 首跑微基准决定，SOC_MODEL 仅记录/识别模拟器。
 - **字体子集化**：`.kilo/scripts/subset-font.ps1` 用 Rust `charset` bin 提取
-  「语料 + UI 源码」字符集，再调 `pyftsubset`；24.7→7.3 MB，APK 141.7→134.1 MB。
+  「语料 + UI 源码」字符集，再调 `pyftsubset`；24.7→7.3 MB，APK 141.7→134.2 MB。
   完整字库放 `font-src/`（gitignored），改字体后自增 `WENKAI_ASSET_REV`。
 
 # 待补充（P1）

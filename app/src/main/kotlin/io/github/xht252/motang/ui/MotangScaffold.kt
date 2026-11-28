@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -64,9 +65,8 @@ private fun destinationFrom(value: String?): Destination? = when (value) {
     else -> null
 }
 
-/** 顶层导航只列这些；Model 是设置内的二级页面。 */
+/** 顶层导航只列这些；Model 是设置内的二级页面，检索已并入打卡页。 */
 private val navigationDestinations = listOf(
-    Destination.Search,
     Destination.CheckIn,
     Destination.Stats,
     Destination.Chat,
@@ -127,10 +127,11 @@ fun MotangScaffold(
     onUseRecent: (String) -> Unit = {},
     onOpenPoem: (String) -> Unit,
     onClosePoem: () -> Unit,
+    onChoosePoem: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var destination by rememberSaveable {
-        mutableStateOf(destinationFrom(initialDestination) ?: Destination.Search)
+        mutableStateOf(destinationFrom(initialDestination) ?: Destination.CheckIn)
     }
     // 应用已在前台时再次点击通知：singleTop 走 onNewIntent，这里跟随目标切换。
     androidx.compose.runtime.LaunchedEffect(initialDestination) {
@@ -174,7 +175,12 @@ fun MotangScaffold(
         },
     ) {
         InkBackground(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 边到边绘制时，内容不能顶到状态栏（时间/信号）下面。
+                    .statusBarsPadding(),
+            ) {
                 when (destination) {
                     Destination.Search -> SearchDestination(
                         widthClass = widthClass,
@@ -200,6 +206,12 @@ fun MotangScaffold(
                         actions = dailyActions,
                         onExportPdf = onExportPdf,
                         streak = streak,
+                        search = state,
+                        onQueryChange = onQueryChange,
+                        onSubmit = onSubmit,
+                        onChoosePoem = onChoosePoem,
+                        onLoadAuthors = onLoadAuthors,
+                        onAuthorSelected = onAuthorSelected,
                     )
                     Destination.Stats -> io.github.xht252.motang.ui.stats.StatsPane(
                         week = stats.week,

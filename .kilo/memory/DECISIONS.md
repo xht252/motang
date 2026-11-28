@@ -398,7 +398,7 @@ SHA-256（哈希取自 ModelScope 仓库 API 的 `Sha256`）。2026-11-27 在模
 
 **基线**：上一版 `10000 / 1.0.0`，证书 SHA-256
 `81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3`。
-M6 提升到 `10006 / 1.0.6`，脚本实测全部 PASS。
+M6 提升到 `10008 / 1.0.8`，脚本实测全部 PASS。
 
 **理由**：自签直装最致命的失败是「换签名 → 无法覆盖安装 → 用户卸载 → Room 数据丢失」，
 版本不递增则系统直接拒绝覆盖。两项都必须在分发前自动检查，不能靠记忆。
@@ -435,7 +435,7 @@ M6 提升到 `10006 / 1.0.6`，脚本实测全部 PASS。
 
 **结果**：24.7 MB → 7.3 MB（请求 13,447 字符，字体覆盖 13,335；
 缺失 113 个全是 U+202A 与私用区，属于语料噪声，UI 字符无缺失）。
-release APK 141.7 → 134.1 MB。
+release APK 141.7 → 134.2 MB。
 
 **约定**：
 - 完整字库放 `font-src/LXGWWenKai-Regular.ttf`（gitignored），子集写回 assets；
@@ -545,3 +545,49 @@ AI 出图提示词与接入步骤写在 `docs/APP-ICON-PROMPT.md`。
 
 **验证**：`aapt2 dump badging` 显示 application-icon-160/240/320/480/640
 均为 PNG；`verify-release.ps1 -AllowSameVersion` 全部 PASS；基线更新到 10006。
+
+---
+
+## 38. 1.0.7 导航精简与「打卡内搜索」
+
+**导航**：顶层 `navigationDestinations` 移除检索，仅保留
+打卡 / 统计 / 问诗 / 已背会 / 设置（5 项，Compact 底部栏不再拥挤）；
+默认目的地改为打卡。`Destination.Search` 的页面代码暂时保留但无入口，
+便于后续复用；检索 ViewModel 继续负责索引准备与查询。
+
+**打卡内搜索**：Idle 页新增搜索框与结果列表（标题/作者/诗句/拼音）。
+选中结果后通过 `DailyActions.startWith(PoemDetail)` 直接进入背诵，
+与随机抽诗共用同一套预生成、计时、解析与打卡逻辑。
+搜索结果最多展示 8 条，超出提示缩小关键词；索引未就绪时仍可随机抽诗。
+
+**状态栏遮挡**：`NavigationSuiteScaffold` 内容层增加 `statusBarsPadding()`，
+边到边绘制时「每日打卡」标题与状态栏时间不再重叠。
+
+**验证（模拟器）**：
+- 任务栏仅 打卡/统计/问诗/已背会/设置，无检索；
+- 「每日打卡」bounds y=95–202，位于状态栏下方；
+- 打卡搜索 `libai` 返回 1179 首，选《九日龙山饮》后进入背诵页。
+
+---
+
+## 39. 1.0.8 作者检索下沉到 Rust
+
+**问题**：打卡页只有关键词搜索，作者筛选没有独立入口；把作者名当普通关键词
+会混入标题/正文同字结果，且作者候选来自 `list_authors` 后没有专用的作者检索。
+
+**Rust**：
+- `SearchEngine::search_author(author, page, page_size)` 只查
+  `author`（中文 QueryParser）或 `author_pinyin` / `author_initials`
+  （ASCII 前缀正则），不扫描正文。
+- FFI 新增 `search_by_author`；Kotlin 绑定为 `searchByAuthor`。
+- 单测 `author_filter_matches_name_and_pinyin`：中文「李白」与拼音「libai」均命中。
+
+**Kotlin/UI**：
+- `SearchViewModel` 增加 `authorFilter`；`selectAuthor` 走 Rust 作者检索，
+  普通搜索会清空作者过滤；分页沿用当前过滤条件。
+- 打卡页「按作者」弹窗：前缀输入 + 常用作者快捷项；
+  选择后显示「作者：李白 · 共 N 首」，结果全部来自 Rust 作者过滤。
+- 作者前缀候选仍由 Rust `list_authors` 提供。
+
+**验证（模拟器）**：选李白返回 **1107 首**，日志
+`author search author=李白 total=1107 first=九日龙山饮`；选择《九日龙山饮》进入背诵。
