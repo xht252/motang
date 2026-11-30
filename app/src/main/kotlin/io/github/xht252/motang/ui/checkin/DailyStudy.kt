@@ -49,6 +49,7 @@ class DailyActions(
     private val learnDone: (Boolean) -> Unit,
     private val next: () -> Unit,
     private val start: (PoemDetail) -> Unit = {},
+    private val cancelSelection: () -> Unit = {},
 ) {
     fun draw() = draw.invoke()
     fun finishReciting() = reciteDone.invoke()
@@ -57,6 +58,9 @@ class DailyActions(
 
     /** 从检索引擎选择一首诗，直接进入背诵。 */
     fun startWith(poem: PoemDetail) = start.invoke(poem)
+
+    /** 放弃当前选中的诗，回到选诗/搜索页。 */
+    fun backToPicker() = cancelSelection.invoke()
 }
 
 /**
@@ -201,8 +205,14 @@ fun rememberDailyStudy(
             analysisJob = null
             analysisPoemId = null
             analysisCompletedPoemId = null
-            state = state.copy(phase = DailyPhase.Idle, poem = null, lines = emptyList())
-            pick()
+            startedAt = 0L
+            // 回到 Idle，让用户自己搜索/按作者选诗，不再自动随机抽一首。
+            state = state.copy(
+                phase = DailyPhase.Idle,
+                poem = null,
+                lines = emptyList(),
+                error = null,
+            )
         },
         start = { poem ->
             analysisJob?.cancel()
@@ -218,6 +228,20 @@ fun rememberDailyStudy(
                 error = null,
             )
             startAnalysis(poem)
+        },
+        cancelSelection = {
+            analysisJob?.cancel()
+            analysisJob = null
+            analysisPoemId = null
+            analysisCompletedPoemId = null
+            startedAt = 0L
+            state = state.copy(
+                phase = DailyPhase.Idle,
+                poem = null,
+                lines = emptyList(),
+                loading = false,
+                error = null,
+            )
         },
     )
 

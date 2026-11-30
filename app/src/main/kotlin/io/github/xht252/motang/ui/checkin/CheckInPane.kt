@@ -66,6 +66,7 @@ fun CheckInPane(
     onChoosePoem: (String) -> Unit = {},
     onLoadAuthors: (String) -> Unit = {},
     onAuthorSelected: (String) -> Unit = {},
+    onLoadMore: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalInkTokens.current
@@ -115,6 +116,7 @@ fun CheckInPane(
                 onChoosePoem = onChoosePoem,
                 onLoadAuthors = onLoadAuthors,
                 onAuthorSelected = onAuthorSelected,
+                onLoadMore = onLoadMore,
             )
             DailyPhase.Reciting -> RecitingBlock(state, actions)
             DailyPhase.Analyzing -> AnalyzingBlock(state, actions)
@@ -146,6 +148,7 @@ private fun IdleBlock(
     onChoosePoem: (String) -> Unit,
     onLoadAuthors: (String) -> Unit,
     onAuthorSelected: (String) -> Unit,
+    onLoadMore: () -> Unit,
 ) {
     val tokens = LocalInkTokens.current
     val searchReady = search.index is IndexState.Ready
@@ -222,7 +225,7 @@ private fun IdleBlock(
                     .fillMaxWidth()
                     .heightIn(max = 230.dp),
             ) {
-                items(search.hits.take(8), key = { it.poemId }) { hit ->
+                items(search.hits, key = { it.poemId }) { hit ->
                     TextButton(
                         onClick = { onChoosePoem(hit.poemId) },
                         modifier = Modifier.fillMaxWidth(),
@@ -255,12 +258,13 @@ private fun IdleBlock(
                     }
                 }
             }
-            if (search.total > 8) {
-                Text(
-                    "共 ${search.total} 首，输入更精确的关键词可缩小范围。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.pencil,
-                )
+            if (search.hits.size < search.total) {
+                TextButton(
+                    onClick = onLoadMore,
+                    enabled = !search.loadingMore,
+                ) {
+                    Text(if (search.loadingMore) "加载中…" else "加载更多")
+                }
             }
         } else if (searchReady && search.query.isNotBlank() &&
             !search.loading && search.total == 0 && search.error == null
@@ -390,6 +394,8 @@ private fun StepChip(index: String, label: String) {
 private fun RecitingBlock(state: DailyState, actions: DailyActions) {
     val tokens = LocalInkTokens.current
     val poem = state.poem ?: return
+    val done = state.lines.count { !it.note.isNullOrBlank() }
+    val total = state.lines.size.coerceAtLeast(1)
 
     Column(
         modifier = Modifier
@@ -398,6 +404,14 @@ private fun RecitingBlock(state: DailyState, actions: DailyActions) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            TextButton(onClick = actions::backToPicker) { Text("返回选诗") }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -410,13 +424,12 @@ private fun RecitingBlock(state: DailyState, actions: DailyActions) {
                 style = MaterialTheme.typography.headlineSmall,
                 color = tokens.ink,
             )
-            // 出处：作者 + 朝代（数据源含朝代）
             Text(
                 text = "${poem.author} · 唐",
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.pencil,
             )
-            androidx.compose.material3.HorizontalDivider(color = tokens.hairline)
+            HorizontalDivider(color = tokens.hairline)
             poem.paragraphs.forEach { line ->
                 Text(
                     text = line,
@@ -426,9 +439,58 @@ private fun RecitingBlock(state: DailyState, actions: DailyActions) {
             }
         }
 
-        Button(onClick = actions::finishReciting, modifier = Modifier.fillMaxWidth()) {
-            Text("我背完了，看解析")
+        // 选诗即开始解析，与诗文同屏展示；不再等「我背完了」。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "逐句解析 · $done/$total",
+                style = MaterialTheme.typography.titleSmall,
+                color = tokens.ink,
+                modifier = Modifier.weight(1f),
+            )
+            if (done < total) {
+                Text(
+                    "生成中…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.pencil,
+                )
+            }
         }
+        if (done < total) {
+            LinearProgressIndicator(
+                progress = { done.toFloat() / total },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        state.lines.forEach { line ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(line.line, style = MaterialTheme.typography.bodyMedium, color = tokens.ink)
+                Text(
+                    text = line.note ?: "解析生成中…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.pencil,
+                )
+            }
+            HorizontalDivider(color = tokens.hairline)
+        }
+
+        Text(
+            "解析由 AI 生成，仅供参考。",
+            style = MaterialTheme.typography.labelSmall,
+            color = tokens.pencil,
+        )
+
+        OutlinedButton(
+            onClick = { actions.finishLearning(false) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("学习完毕") }
+        Button(
+            onClick = { actions.finishLearning(true) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("学习完毕 · 已背会") }
     }
 }
 

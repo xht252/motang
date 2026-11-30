@@ -21,7 +21,7 @@
 | 16KB 对齐校验 | `.kilo/scripts/check-16k-pagesize.ps1` |
 | release 验收（签名/版本/ABI） | `.kilo/scripts/verify-release.ps1` |
 | 字体子集化（可选） | `.kilo/scripts/subset-font.ps1` |
-| 可安装 APK（本地产物） | `dist/墨唐-1.0.8.apk`（手机）/ `dist/墨唐-1.0.8-模拟器版.apk` |
+| 可安装 APK（本地产物） | `dist/墨唐-1.0.10.apk`（手机）/ `dist/墨唐-1.0.10-模拟器版.apk` |
 
 ## 首次构建
 
@@ -56,7 +56,7 @@ core-rs/                 Rust workspace
 ## 已知事实（2026-11-27，M6 实测）
 
 - M0–M4 已验收；M5 解析/对话已落地；M6 P0 与 P1 快赢项（模型管理 / 数据迁移 / 发布验收 / 检索与管理增强）已完成。
-- release APK **134.2 MB**（`versionCode 10008 / versionName 1.0.8`，字体已子集化 24.7→7.3 MB），仅 arm64-v8a。
+- release APK **134.2 MB**（`versionCode 10010 / versionName 1.0.10`，字体已子集化 24.7→7.3 MB），仅 arm64-v8a。
 - 应用图标使用用户提供的 `E:\github\1.png` 生成 mipmap PNG（不再重绘）；AI 出图提示词仅作备选，见 `docs/APP-ICON-PROMPT.md`。
 - 模型下载只用 **ModelScope（魔搭）国内源**，目录 14 个 GGUF；HF 地址已全部移除。
 - release 签名已固定：证书 SHA-256 `81b9bd1ae143fadb59e9156da82ea5cf54f406de804a3a4b0c17ceca4a7b52b3`；

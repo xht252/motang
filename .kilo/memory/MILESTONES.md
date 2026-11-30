@@ -410,7 +410,7 @@ fn list_authors(meta_dir: String, prefix: String, limit: u32) -> Result<Vec<Stri
 | 导出/导入 | zip：`manifest.json`（format/dbVersion/app 版本/条目校验和）+ 会话/解析/偏好；导入先全量校验再 Room 事务恢复 |
 | 迁移排除项 | 模型文件不打包；`ongoing_*` 不迁移（避免重复计时） |
 | 发布验收 | `.kilo/scripts/verify-release.ps1` + `docs/RELEASE-BASELINE.json`：签名指纹、versionCode 递增、arm64-only、16KB（警告） |
-| 版本 | `versionCode 10008 / versionName 1.0.8`；证书 SHA-256 `81b9bd1a…7b52b3` 与基线一致 |
+| 版本 | `versionCode 10010 / versionName 1.0.10`；证书 SHA-256 `81b9bd1a…7b52b3` 与基线一致 |
 | APK | **134.2 MB**（release，仅 arm64-v8a） |
 | 字体子集化 | 24.7 → 7.3 MB；`subset-font.ps1` + Rust `charset` bin，覆盖语料与 UI 源码字符 |
 

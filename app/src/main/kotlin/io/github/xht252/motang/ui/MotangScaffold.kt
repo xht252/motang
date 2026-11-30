@@ -212,6 +212,7 @@ fun MotangScaffold(
                         onChoosePoem = onChoosePoem,
                         onLoadAuthors = onLoadAuthors,
                         onAuthorSelected = onAuthorSelected,
+                        onLoadMore = onLoadMore,
                     )
                     Destination.Stats -> io.github.xht252.motang.ui.stats.StatsPane(
                         week = stats.week,
